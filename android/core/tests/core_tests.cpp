@@ -1,0 +1,292 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Minimal dependency-free test runner for the host build of the core.
+#include <cstdio>
+#include <limits>
+#include <set>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "autocraft/engine.hpp"
+#include "autocraft/limits.hpp"
+#include "autocraft/primitives.hpp"
+
+using namespace autocraft;
+
+static int g_failures = 0;
+
+#define CHECK(cond) \
+  do { \
+    if (!(cond)) { \
+      std::fprintf(stderr, "CHECK failed: %s (%s:%d)\n", #cond, __FILE__, __LINE__); \
+      ++g_failures; \
+    } \
+  } while (0)
+
+#define CHECK_CODE(status, expected) \
+  do { \
+    const Status s_ = (status); \
+    if (s_.code() != (expected)) { \
+      std::fprintf(stderr, \
+                   "CHECK_CODE failed: %s -> %d, expected %d (%s:%d)\n", \
+                   #status, \
+                   static_cast<int>(s_.code()), \
+                   static_cast<int>(expected), \
+                   __FILE__, \
+                   __LINE__); \
+      ++g_failures; \
+    } \
+  } while (0)
+
+namespace {
+
+const float kNaN = std::numeric_limits<float>::quiet_NaN();
+const float kInf = std::numeric_limits<float>::infinity();
+
+ObjectId make_plane(Engine &engine, const char *name = "Plane")
+{
+  ObjectId id = 0;
+  CHECK(engine.create_primitive(PrimitiveKind::Plane, 1.0f, name, &id).ok());
+  return id;
+}
+
+void test_cube_geometry()
+{
+  Engine engine;
+  ObjectId id = 0;
+  CHECK(engine.create_primitive(PrimitiveKind::Cube, 2.0f, "Cube", &id).ok());
+  CHECK(id == 1);
+  CHECK(engine.object_count() == 1);
+  ObjectInfo info;
+  CHECK(engine.get_object_info(id, &info).ok());
+  CHECK(info.vertex_count == 8);
+  CHECK(info.triangle_count == 12);
+
+  const Mesh mesh = make_primitive_mesh(PrimitiveKind::Cube, 2.0f);
+  CHECK(mesh.triangles.size() == 36);
+  for (std::size_t i = 0; i < mesh.triangles.size(); i += 3) {
+    const Vec3 &a = mesh.positions_m[mesh.triangles[i]];
+    const Vec3 &b = mesh.positions_m[mesh.triangles[i + 1]];
+    const Vec3 &c = mesh.positions_m[mesh.triangles[i + 2]];
+    const Vec3 e1{b.x - a.x, b.y - a.y, b.z - a.z};
+    const Vec3 e2{c.x - a.x, c.y - a.y, c.z - a.z};
+    const Vec3 n{e1.y * e2.z - e1.z * e2.y, e1.z * e2.x - e1.x * e2.z, e1.x * e2.y - e1.y * e2.x};
+    const Vec3 centroid{(a.x + b.x + c.x) / 3.0f, (a.y + b.y + c.y) / 3.0f, (a.z + b.z + c.z) / 3.0f};
+    // Outward-facing: the normal points away from the cube center (origin).
+    CHECK(n.x * centroid.x + n.y * centroid.y + n.z * centroid.z > 0.0f);
+    for (int k = 0; k < 3; ++k) {
+      CHECK(mesh.triangles[i + k] < mesh.positions_m.size());
+    }
+  }
+}
+
+void test_plane_orientation()
+{
+  const Mesh mesh = make_primitive_mesh(PrimitiveKind::Plane, 1.0f);
+  CHECK(mesh.positions_m.size() == 4);
+  CHECK(mesh.triangles.size() == 6);
+  for (std::size_t i = 0; i < mesh.triangles.size(); i += 3) {
+    const Vec3 &a = mesh.positions_m[mesh.triangles[i]];
+    const Vec3 &b = mesh.positions_m[mesh.triangles[i + 1]];
+    const Vec3 &c = mesh.positions_m[mesh.triangles[i + 2]];
+    const float nz = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    CHECK(nz > 0.0f);
+  }
+}
+
+void test_primitive_validation()
+{
+  Engine engine;
+  ObjectId id = 0;
+  CHECK_CODE(engine.create_primitive(PrimitiveKind::Cube, kNaN, "A", &id), ErrorCode::NonFiniteValue);
+  CHECK_CODE(engine.create_primitive(PrimitiveKind::Cube, kInf, "A", &id), ErrorCode::NonFiniteValue);
+  CHECK_CODE(engine.create_primitive(PrimitiveKind::Cube, 0.0f, "A", &id), ErrorCode::InvalidArgument);
+  CHECK_CODE(engine.create_primitive(PrimitiveKind::Cube, -1.0f, "A", &id), ErrorCode::InvalidArgument);
+  CHECK_CODE(engine.create_primitive(PrimitiveKind::Cube, Limits::kMaxPrimitiveSizeM * 2.0f, "A", &id),
+             ErrorCode::LimitExceeded);
+  CHECK_CODE(engine.create_primitive(PrimitiveKind::Cube, 1.0f, "", &id), ErrorCode::InvalidArgument);
+  CHECK_CODE(engine.create_primitive(PrimitiveKind::Cube, 1.0f, "bad\nname", &id),
+             ErrorCode::InvalidArgument);
+  CHECK_CODE(engine.create_primitive(PrimitiveKind::Cube, 1.0f, std::string(Limits::kMaxNameBytes + 1, 'x'), &id),
+             ErrorCode::LimitExceeded);
+  CHECK_CODE(engine.create_primitive(PrimitiveKind::Cube, 1.0f, "ok", nullptr), ErrorCode::InvalidArgument);
+  CHECK_CODE(engine.create_primitive_from_code(99, 1.0f, "ok", &id), ErrorCode::InvalidArgument);
+  CHECK(!engine.last_error_message().empty());
+  // Nothing was created and nothing is undoable.
+  CHECK(engine.object_count() == 0);
+  CHECK(!engine.can_undo());
+  // A failed call must not consume object ids.
+  CHECK(engine.create_primitive(PrimitiveKind::Cube, 1.0f, "ok", &id).ok());
+  CHECK(id == 1);
+  // A successful call clears the last error.
+  CHECK(engine.last_error_message().empty());
+}
+
+void test_transform_validation()
+{
+  Engine engine;
+  const ObjectId id = make_plane(engine);
+  Transform t;
+  t.translation_m = {kNaN, 0.0f, 0.0f};
+  CHECK_CODE(engine.set_transform(id, t), ErrorCode::NonFiniteValue);
+  t = Transform();
+  t.rotation_euler_rad = {0.0f, kInf, 0.0f};
+  CHECK_CODE(engine.set_transform(id, t), ErrorCode::NonFiniteValue);
+  t = Transform();
+  t.scale = {1.0f, 0.0f, 1.0f};
+  CHECK_CODE(engine.set_transform(id, t), ErrorCode::InvalidArgument);
+  t.scale = {1.0f, 1.0f, -2.0f};
+  CHECK_CODE(engine.set_transform(id, t), ErrorCode::InvalidArgument);
+  t = Transform();
+  t.translation_m = {Limits::kMaxAbsTranslationM * 2.0f, 0.0f, 0.0f};
+  CHECK_CODE(engine.set_transform(id, t), ErrorCode::LimitExceeded);
+  t = Transform();
+  CHECK_CODE(engine.set_transform(id + 100, t), ErrorCode::NotFound);
+
+  // Rejected transforms must leave the object untouched.
+  ObjectInfo info;
+  CHECK(engine.get_object_info(id, &info).ok());
+  CHECK(info.transform.translation_m.x == 0.0f);
+  CHECK(info.transform.scale.y == 1.0f);
+}
+
+void test_undo_redo_create_transform_delete()
+{
+  Engine engine;
+  CHECK_CODE(engine.undo(), ErrorCode::NothingToUndo);
+  CHECK_CODE(engine.redo(), ErrorCode::NothingToRedo);
+
+  const ObjectId id = make_plane(engine);
+  Transform t;
+  t.translation_m = {1.0f, 2.0f, 3.0f};
+  CHECK(engine.set_transform(id, t).ok());
+  ObjectInfo info;
+  CHECK(engine.get_object_info(id, &info).ok());
+  CHECK(info.transform.translation_m.y == 2.0f);
+
+  // Undo the transform.
+  CHECK(engine.undo().ok());
+  CHECK(engine.get_object_info(id, &info).ok());
+  CHECK(info.transform.translation_m.y == 0.0f);
+  // Redo the transform.
+  CHECK(engine.redo().ok());
+  CHECK(engine.get_object_info(id, &info).ok());
+  CHECK(info.transform.translation_m.y == 2.0f);
+
+  // Delete, undo (same id comes back), redo.
+  CHECK(engine.delete_object(id).ok());
+  CHECK(engine.object_count() == 0);
+  CHECK_CODE(engine.get_object_info(id, &info), ErrorCode::NotFound);
+  CHECK_CODE(engine.delete_object(id), ErrorCode::NotFound);
+  CHECK(engine.undo().ok());
+  CHECK(engine.object_count() == 1);
+  CHECK(engine.get_object_info(id, &info).ok());
+  CHECK(info.transform.translation_m.z == 3.0f);
+  CHECK(engine.redo().ok());
+  CHECK(engine.object_count() == 0);
+
+  // Undo everything back to an empty scene, then redo the creation.
+  CHECK(engine.undo().ok());  // undo delete
+  CHECK(engine.undo().ok());  // undo transform
+  CHECK(engine.undo().ok());  // undo create
+  CHECK(engine.object_count() == 0);
+  CHECK(!engine.can_undo());
+  CHECK(engine.redo().ok());
+  CHECK(engine.object_count() == 1);
+  CHECK(engine.get_object_info(id, &info).ok());
+}
+
+void test_new_command_clears_redo_and_ids_not_reused()
+{
+  Engine engine;
+  const ObjectId a = make_plane(engine, "A");
+  CHECK(a == 1);
+  CHECK(engine.undo().ok());
+  CHECK(engine.can_redo());
+  const ObjectId b = make_plane(engine, "B");
+  CHECK(b == 2);
+  CHECK(!engine.can_redo());
+  CHECK_CODE(engine.redo(), ErrorCode::NothingToRedo);
+}
+
+void test_history_is_bounded()
+{
+  Engine engine;
+  const ObjectId id = make_plane(engine);
+  for (int i = 0; i < 300; ++i) {
+    Transform t;
+    t.translation_m = {static_cast<float>(i), 0.0f, 0.0f};
+    CHECK(engine.set_transform(id, t).ok());
+  }
+  std::size_t undos = 0;
+  while (engine.undo().ok()) {
+    ++undos;
+  }
+  CHECK(undos == Limits::kMaxHistoryDepth);
+  CHECK(engine.object_count() == 1);
+}
+
+void test_object_limit()
+{
+  Engine engine;
+  for (std::size_t i = 0; i < Limits::kMaxObjects; ++i) {
+    ObjectId id = 0;
+    if (!engine.create_primitive(PrimitiveKind::Plane, 1.0f, "P", &id).ok()) {
+      CHECK(false);
+      return;
+    }
+  }
+  ObjectId id = 0;
+  CHECK_CODE(engine.create_primitive(PrimitiveKind::Plane, 1.0f, "P", &id), ErrorCode::LimitExceeded);
+  CHECK(engine.object_count() == Limits::kMaxObjects);
+}
+
+void test_concurrent_creation()
+{
+  Engine engine;
+  constexpr int kThreads = 4;
+  constexpr int kPerThread = 100;
+  std::vector<std::vector<ObjectId>> ids(kThreads);
+  std::vector<std::thread> threads;
+  for (int t = 0; t < kThreads; ++t) {
+    threads.emplace_back([&, t]() {
+      for (int i = 0; i < kPerThread; ++i) {
+        ObjectId id = 0;
+        if (engine.create_primitive(PrimitiveKind::Plane, 1.0f, "P", &id).ok()) {
+          ids[t].push_back(id);
+        }
+      }
+    });
+  }
+  for (auto &thread : threads) {
+    thread.join();
+  }
+  std::set<ObjectId> unique;
+  for (const auto &v : ids) {
+    unique.insert(v.begin(), v.end());
+  }
+  CHECK(unique.size() == static_cast<std::size_t>(kThreads * kPerThread));
+  CHECK(engine.object_count() == static_cast<std::size_t>(kThreads * kPerThread));
+}
+
+}  // namespace
+
+int main()
+{
+  test_cube_geometry();
+  test_plane_orientation();
+  test_primitive_validation();
+  test_transform_validation();
+  test_undo_redo_create_transform_delete();
+  test_new_command_clears_redo_and_ids_not_reused();
+  test_history_is_bounded();
+  test_object_limit();
+  test_concurrent_creation();
+
+  if (g_failures != 0) {
+    std::fprintf(stderr, "%d check(s) failed\n", g_failures);
+    return 1;
+  }
+  std::printf("all core tests passed\n");
+  return 0;
+}
