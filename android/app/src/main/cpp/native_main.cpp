@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <string>
 #include <set>
 #include <unordered_map>
@@ -778,7 +779,8 @@ struct EditorState {
     }
   }
 
-  bool pickObject(float x, float y, float width, float height, autocraft::ObjectId *outId) const
+  bool pickObject(float x, float y, float width, float height,
+                  autocraft::ObjectId *outId) const
   {
     if (!outId) return false;
     const float timeline = std::min(104.0f, height * 0.22f);
@@ -791,15 +793,19 @@ struct EditorState {
     const float focal = std::min(vw, vh) * 0.9f;
     const float yawSin = std::sin(cameraYaw), yawCos = std::cos(cameraYaw);
     const float pitchSin = std::sin(cameraPitch), pitchCos = std::cos(cameraPitch);
-    constexpr float cameraDistance = 4.5f;
-    float bestScore = 1.35f;
+    constexpr float nearPlane = 0.1f;
+    float nearestDepth = std::numeric_limits<float>::infinity();
     autocraft::ObjectId bestId = 0;
 
     for (const auto &object : sceneObjects) {
-      if (object.mesh.positions_m.empty()) continue;
-      float minX = 1.0e9f, minY = 1.0e9f, maxX = -1.0e9f, maxY = -1.0e9f;
-      bool hasPoint = false;
-      for (const auto &source : object.mesh.positions_m) {
+      const auto &mesh = object.mesh;
+      if (mesh.positions_m.empty() || mesh.triangles.size() < 3) continue;
+      std::vector<std::array<float, 2>> projected(mesh.positions_m.size());
+      std::vector<float> depths(mesh.positions_m.size(), 1.0f);
+      std::vector<bool> visible(mesh.positions_m.size(), false);
+
+      for (std::size_t i = 0; i < mesh.positions_m.size(); ++i) {
+        const auto &source = mesh.positions_m[i];
         float px = source.x * object.transform.scale.x;
         float py = source.y * object.transform.scale.y;
         float pz = source.z * object.transform.scale.z;
@@ -816,30 +822,44 @@ struct EditorState {
         px = x3 + object.transform.translation_m.x;
         py = y3 + object.transform.translation_m.y;
         pz = z2 + object.transform.translation_m.z;
+
         const float viewX = px * yawCos - pz * yawSin;
         const float viewZ = px * yawSin + pz * yawCos;
         const float viewY = py * pitchCos - viewZ * pitchSin;
         const float depth = cameraDistance + py * pitchSin + viewZ * pitchCos;
-        if (depth <= 0.12f || !std::isfinite(depth)) continue;
-        const float sx2 = cx + viewX * focal / depth;
-        const float sy2 = cy - viewY * focal / depth;
-        if (!std::isfinite(sx2) || !std::isfinite(sy2)) continue;
-        minX = std::min(minX, sx2);
-        minY = std::min(minY, sy2);
-        maxX = std::max(maxX, sx2);
-        maxY = std::max(maxY, sy2);
-        hasPoint = true;
+        if (depth <= nearPlane || !std::isfinite(depth)) continue;
+        projected[i] = {cx + viewX * focal / depth, cy - viewY * focal / depth};
+        const float normalized = std::clamp((depth - nearPlane) / (100.0f - nearPlane),
+                                            0.0f, 1.0f);
+        depths[i] = normalized * 2.0f - 1.0f;
+        visible[i] = std::isfinite(projected[i][0]) && std::isfinite(projected[i][1]);
       }
-      if (!hasPoint) continue;
-      const float centerX = (minX + maxX) * 0.5f;
-      const float centerY = (minY + maxY) * 0.5f;
-      const float radius = std::max(20.0f, 0.5f * std::sqrt(
-          (maxX - minX) * (maxX - minX) + (maxY - minY) * (maxY - minY)) + 10.0f);
-      const float dx = x - centerX, dy = y - centerY;
-      const float score = std::sqrt(dx * dx + dy * dy) / radius;
-      if (score <= bestScore) {
-        bestScore = score;
-        bestId = object.id;
+
+      // Test the actual projected triangles, not the object's broad screen bounds.
+      for (std::size_t i = 0; i + 2 < mesh.triangles.size(); i += 3) {
+        const std::uint32_t ia = mesh.triangles[i];
+        const std::uint32_t ib = mesh.triangles[i + 1];
+        const std::uint32_t ic = mesh.triangles[i + 2];
+        if (ia >= projected.size() || ib >= projected.size() || ic >= projected.size() ||
+            !visible[ia] || !visible[ib] || !visible[ic]) continue;
+        const auto &a = projected[ia];
+        const auto &b = projected[ib];
+        const auto &c = projected[ic];
+        const float denominator = (b[1] - c[1]) * (a[0] - c[0]) +
+                                  (c[0] - b[0]) * (a[1] - c[1]);
+        if (std::fabs(denominator) < 1.0e-5f) continue;
+        const float wa = ((b[1] - c[1]) * (x - c[0]) +
+                          (c[0] - b[0]) * (y - c[1])) / denominator;
+        const float wb = ((c[1] - a[1]) * (x - c[0]) +
+                          (a[0] - c[0]) * (y - c[1])) / denominator;
+        const float wc = 1.0f - wa - wb;
+        // A small negative tolerance makes thin triangle edges easier to tap.
+        if (wa < -0.035f || wb < -0.035f || wc < -0.035f) continue;
+        const float depth = wa * depths[ia] + wb * depths[ib] + wc * depths[ic];
+        if (depth < nearestDepth) {
+          nearestDepth = depth;
+          bestId = object.id;
+        }
       }
     }
     *outId = bestId;
