@@ -152,7 +152,7 @@ class NativeUiRenderer {
       rect(x, actionY, actionSize, actionSize, i == 4 ? rgb(0x24558A) : rgb(0x202B39));
       icon(actions[i], x + 7, actionY + 7, 20, rgb(0xE5EDF6));
     }
-    text("OBJECTS " + std::to_string(objectCount), width_ - 224, 48, 8, rgb(0x9BAABD));
+    text("OBJECTS " + std::to_string(objects.size()), width_ - 224, 48, 8, rgb(0x9BAABD));
 
     // Tool shelf. The same tool identifiers drive the native command layer later.
     const std::array<const char *, 8> toolIcons = {
