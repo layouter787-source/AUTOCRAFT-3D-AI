@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstddef>
 #include <cstring>
+#include <fstream>
 #include <string>
 #include <set>
 #include <unordered_map>
@@ -24,6 +25,8 @@
 #include <vector>
 
 #include "autocraft/engine.hpp"
+#include "autocraft/limits.hpp"
+#include "autocraft/project_io.hpp"
 #define NANOSVG_IMPLEMENTATION
 #include "third_party/nanosvg.h"
 #define NANOSVGRAST_IMPLEMENTATION
@@ -804,6 +807,82 @@ struct EditorState {
     refreshScene();
   }
 
+  bool saveProject(const std::string &path)
+  {
+    std::vector<std::uint8_t> bytes;
+    const autocraft::Status encoded = autocraft::serialize_project(sceneObjects, &bytes);
+    if (!encoded.ok()) {
+      status = "SAVE FAILED: " + encoded.message();
+      return false;
+    }
+    const std::string temporaryPath = path + ".tmp";
+    {
+      std::ofstream output(temporaryPath, std::ios::binary | std::ios::trunc);
+      if (!output || !bytes.empty() &&
+              !output.write(reinterpret_cast<const char *>(bytes.data()),
+                            static_cast<std::streamsize>(bytes.size()))) {
+        status = "SAVE FAILED: STORAGE WRITE";
+        output.close();
+        std::remove(temporaryPath.c_str());
+        return false;
+      }
+      output.flush();
+      if (!output) {
+        status = "SAVE FAILED: STORAGE FLUSH";
+        output.close();
+        std::remove(temporaryPath.c_str());
+        return false;
+      }
+    }
+    if (std::rename(temporaryPath.c_str(), path.c_str()) != 0) {
+      status = "SAVE FAILED: STORAGE RENAME";
+      std::remove(temporaryPath.c_str());
+      return false;
+    }
+    status = "PROJECT SAVED";
+    return true;
+  }
+
+  bool openProject(const std::string &path)
+  {
+    std::ifstream input(path, std::ios::binary | std::ios::ate);
+    if (!input) {
+      status = "NO SAVED PROJECT";
+      return false;
+    }
+    const std::streamoff fileSize = input.tellg();
+    if (fileSize < 16 ||
+        static_cast<std::uint64_t>(fileSize) > autocraft::Limits::kMaxProjectBytes) {
+      status = "OPEN FAILED: INVALID FILE SIZE";
+      return false;
+    }
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(fileSize));
+    input.seekg(0, std::ios::beg);
+    if (!input.read(reinterpret_cast<char *>(bytes.data()),
+                    static_cast<std::streamsize>(bytes.size()))) {
+      status = "OPEN FAILED: INCOMPLETE READ";
+      return false;
+    }
+    std::vector<autocraft::Object> loadedObjects;
+    const autocraft::Status decoded = autocraft::deserialize_project(bytes, &loadedObjects);
+    if (!decoded.ok()) {
+      status = "OPEN FAILED: " + decoded.message();
+      return false;
+    }
+    const autocraft::Status replaced = engine.replace_scene(std::move(loadedObjects));
+    if (!replaced.ok()) {
+      status = "OPEN FAILED: " + replaced.message();
+      return false;
+    }
+    gestureObject = 0;
+    gesturePreviewActive = false;
+    refreshScene();
+    selectedObject = sceneObjects.empty() ? 0 : sceneObjects.front().id;
+    cubeCounter = static_cast<int>(sceneObjects.size());
+    status = "PROJECT OPENED";
+    return true;
+  }
+
   void addCube()
   {
     autocraft::ObjectId id = 0;
@@ -920,8 +999,16 @@ struct NativeApp {
       if (x > width - 58.0f) state.addCube();
       else if (x > width - 99.0f) state.redo();
       else if (x > width - 140.0f) state.undo();
-      else if (x > width - 181.0f) state.status = "SAVE: PROJECT STORE PENDING";
-      else if (x > width - 222.0f) state.status = "OPEN: PROJECT STORE PENDING";
+      else if (x > width - 181.0f) {
+        const std::string path = std::string(app->activity->internalDataPath ?
+            app->activity->internalDataPath : ".") + "/autocraft_project.acp";
+        state.saveProject(path);
+      }
+      else if (x > width - 222.0f) {
+        const std::string path = std::string(app->activity->internalDataPath ?
+            app->activity->internalDataPath : ".") + "/autocraft_project.acp";
+        state.openProject(path);
+      }
       return;
     }
     if (x < 58.0f && y < height - 104.0f) {
