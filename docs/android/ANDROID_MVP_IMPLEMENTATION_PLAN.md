@@ -1,71 +1,85 @@
-# Android MVP implementation plan
+# Android implementation plan — C++ native app
 
-## Milestone A — Reproducible app shell
+**Active branch:** `feature/android-full-blender-suite`  
+**Product:** AUTOCRAFT 3D AI  
+**Language rule:** application code is C++ only; no Kotlin/Java application source and no Compose.
 
-- [x] Android Gradle application module exists.
-- [x] Compose activity and native CMake/JNI bridge exist.
-- [x] arm64-v8a is the current target ABI.
-- [ ] Add/verify Gradle wrapper and CI build.
-- [ ] Build debug APK and install on a physical ARM64 device.
-- [ ] Verify JNI load, activity recreation and app lifecycle.
+## Milestone 0 — Native application baseline
 
-## Milestone B — Real viewport
+- [x] Create an isolated full-suite feature branch.
+- [x] Remove Kotlin Activities, ViewModel and JNI wrapper classes.
+- [x] Remove Kotlin Gradle DSL and Compose dependencies.
+- [x] Add Gradle Groovy scripts and a pinned wrapper distribution.
+- [x] Configure framework NativeActivity and NDK native_app_glue.
+- [x] Keep the existing C++ scene core in the Android CMake build.
+- [x] Add a C++ EGL/OpenGL ES 3 UI shell.
+- [x] Vendor NanoSVG and stb_truetype headers.
+- [x] Bundle Lucide SVG assets and ISC notice.
+- [x] Add native UI geometry batching and a single Lucide GPU atlas.
+- [ ] Run Gradle/NDK CI and produce a debug APK.
+- [ ] Test installation, lifecycle, surface recreation, touch and font/icon loading on an ARM64 device.
 
-- [ ] Select renderer only after an on-device Filament vs Blender GPU/Draw spike.
-- [ ] Render a grid, axes, camera and one lit cube.
-- [ ] Add touch orbit, pan, pinch zoom and view presets.
-- [ ] Connect scene selection and transforms to the viewport.
-- [ ] Measure sustained frame time and memory on phone and tablet classes.
+## Milestone 1 — Real 3D viewport and scene binding
 
-## Milestone C — Editable scene core
+- [ ] Render actual native scene geometry, not a placeholder wire cube.
+- [ ] Add camera orbit, pan, pinch zoom, focus selected and orthographic presets.
+- [ ] Add selection/picking and object highlight.
+- [ ] Add primitives, transform gizmos and local/global coordinates.
+- [ ] Connect the native C++ scene core to viewport buffers.
+- [ ] Add stable object IDs, outliner queries and object properties.
+- [ ] Implement save/open/autosave/recovery and versioned project container.
+- [ ] Validate GLB import/export round trips.
 
-- [x] Independent C++ scene core and typed status/error model exist.
-- [x] Primitive creation, transforms, delete, undo and redo are exposed through JNI.
-- [ ] Add stable object listing and selected-object state.
-- [ ] Add typed command API for mesh edits.
-- [ ] Add undo/redo coverage for every destructive operation.
-- [ ] Add versioned serialization and recovery.
-- [ ] Import/export a GLB fixture and verify geometry/material fidelity.
+## Milestone 2 — Blender foundation integration
 
-## Milestone D — Blender subsystem proof
+1. BLI/math/containers subset and required allocators.
+2. DNA/MakesDNA host generators and ARM64 data-layout validation.
+3. BKE scene/object subset and stable data-block ownership.
+4. BMesh with dependency closure and mesh operator tests.
+5. Depsgraph, geometry and selected modifiers.
+6. Animrig and animation data.
+7. Grease Pencil stroke/frame/layer data.
+8. Node system and procedural evaluation.
 
-For each candidate module, record source revision, transitive dependencies, Android patches, license obligations, build time, binary size, runtime tests and memory cost.
+For each module, pin the Blender revision and record CMake dependency closure, generated code, external libs, patches, NDK build logs, binary-size cost, runtime tests and memory.
 
-Recommended order:
-1. Blenlib math and utility subset.
-2. BMesh mesh data and topology operations.
-3. A narrowly scoped BKE scene/object subset.
-4. Geometry and modifiers selected by dependency audit.
-5. Depsgraph and animation only after scene data is stable.
+## Milestone 3 — Core modeling and sculpting
 
-Do not add the complete Blender desktop executable or desktop window manager as a shortcut.
+- [ ] Vertex/edge/face selection and editing.
+- [ ] Extrude, inset, bevel, loop cut, knife, bridge, merge, dissolve and normals.
+- [ ] Curves, surfaces, text and non-destructive modifiers.
+- [ ] Sculpt brushes, masking, symmetry, remesh and multiresolution.
+- [ ] UV editing, texture paint, vertex paint and weight paint.
+- [ ] PBR material editing and shader graph.
 
-## Milestone E — First useful editor
+## Milestone 4 — Animation and 2D
 
-- [ ] Primitive creation and transforms in a touch-first viewport.
-- [ ] Vertex/edge/face selection.
-- [ ] Extrude, inset and bevel.
-- [ ] Materials and basic lights.
-- [ ] Save/reopen project, undo/redo and GLB exchange.
+- [ ] Timeline, keyframes, interpolation, Dope Sheet and Graph Editor.
+- [ ] Actions, F-curves, drivers, NLA and retiming.
+- [ ] Armatures, skinning, constraints, IK/FK and shape keys.
+- [ ] Grease Pencil drawing canvas, frames, onion skin and layers.
+- [ ] Stroke editing, sculpting, material, brush and modifier parity.
+- [ ] Mix 2D strokes and 3D scene/camera/render data.
+- [ ] Storyboard and image-sequence export.
 
-## Milestone F — Advanced creation tools
+## Milestone 5 — Render and post-production
 
-- [ ] Sculpting, UV editing and texture painting.
-- [ ] Modifiers and procedural geometry.
-- [ ] Timeline, keyframes and animation clips.
-- [ ] Armatures, skinning and IK/FK.
-- [ ] Cameras, lighting and render settings.
-- [ ] AI scene tools with approval, undo and verification.
+- [ ] EEVEE feature audit and Android GPU backend.
+- [ ] Cycles CPU/GPU strategy by device tier.
+- [ ] Lights, cameras, color management and render passes.
+- [ ] Compositor nodes and masks.
+- [ ] Video Sequencer, proxies, thumbnails, audio and export.
+- [ ] Movie tracking, masks, stabilisation and VFX.
+- [ ] Physics/simulation and cache/bake job system.
 
-## Performance gates
+## Milestone 6 — Ecosystem and interchange
 
-- Benchmark on at least one low/mid-range ARM64 phone and one tablet before increasing default scene complexity.
-- Keep viewport responsive while importing or saving.
-- Make texture resolution and viewport quality adaptive.
-- Use background jobs for expensive operations; never block the UI thread on native mesh work.
-- Keep all native buffers under explicit ownership and release them on scene close.
-- Profile thermal throttling and memory pressure, not just short startup benchmarks.
+- [ ] Asset browser, catalogs, brushes, materials and node groups.
+- [ ] GLB/glTF, OBJ, PLY, STL, FBX and USD/Alembic adapters after audits.
+- [ ] Blender .blend data-block compatibility matrix.
+- [ ] Python for Android ARM64 with sandbox and permission model.
+- [ ] Extension and add-on compatibility strategy.
 
 ## Release gates
 
-No public beta until a physical-device APK passes launch, scene-edit, save/reopen, import/export, lifecycle and memory tests. Do not call the project a Blender Android port until the selected Blender subsystems have actually been integrated and tested.
+No beta until physical-device ARM64 builds pass launch, lifecycle, edit, undo/redo, save/reopen, import/export, memory and sustained viewport tests. Unsupported features must be reported. Heavy tools may use reduced preview, background baking or remote rendering, but must retain project semantics and user data.
