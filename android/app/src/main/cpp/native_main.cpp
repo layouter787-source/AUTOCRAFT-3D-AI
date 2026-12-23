@@ -120,7 +120,7 @@ class NativeUiRenderer {
               const std::vector<autocraft::Object> &objects,
               autocraft::ObjectId selectedObject,
               int activeTool, bool playing, float cameraYaw, float cameraPitch,
-              const std::string &message)
+              float cameraDistance, const std::string &message)
   {
     if (!ready_) return;
     density_ = std::max(0.75f, density);
@@ -197,7 +197,8 @@ class NativeUiRenderer {
     line(vx, vy + vh * 0.52f, vx + vw, vy + vh * 0.52f, 1.1f, rgb(0x8E6262, 210));
     line(vx + vw * 0.5f, vy, vx + vw * 0.5f, vy + vh, 1.1f, rgb(0x5E9279, 210));
     drawScene(vx + vw * 0.5f, vy + vh * 0.48f,
-              std::min(vw, vh), cameraYaw, cameraPitch, objects, selectedObject);
+              std::min(vw, vh), cameraYaw, cameraPitch, cameraDistance,
+              objects, selectedObject);
     text("USER PERSPECTIVE", vx + 12, vy + 20, 9, rgb(0xA0AEC0));
     if (!objects.empty()) {
       std::size_t vertices = 0;
@@ -477,7 +478,7 @@ class NativeUiRenderer {
   }
 
   void drawScene(float cx, float cy, float viewportSize,
-                  float yaw, float pitch,
+                  float yaw, float pitch, float cameraDistance,
                   const std::vector<autocraft::Object> &objects,
                   autocraft::ObjectId selectedObject)
   {
@@ -492,7 +493,6 @@ class NativeUiRenderer {
     const float pitchSin = std::sin(pitch);
     const float pitchCos = std::cos(pitch);
     const float focal = viewportSize * 0.9f;
-    constexpr float cameraDistance = 4.5f;
     constexpr float nearPlane = 0.1f;
     auto depthToNdc = [](float depth) {
       constexpr float nearValue = 0.1f, farValue = 100.0f;
@@ -758,6 +758,10 @@ struct EditorState {
   float lastX = 0, lastY = 0;
   float downCameraYaw = 0.65f, downCameraPitch = 0.35f;
   float cameraYaw = 0.65f, cameraPitch = 0.35f;
+  float cameraDistance = 4.5f;
+  float pinchStartDistance = 1.0f;
+  float pinchStartCameraDistance = 4.5f;
+  bool pinching = false;
   autocraft::ObjectId selectedObject = 0;
   autocraft::ObjectId gestureObject = 0;
   autocraft::Transform gestureStartTransform;
@@ -1089,7 +1093,7 @@ struct NativeApp {
     const float height = static_cast<float>(ANativeWindow_getHeight(app->window));
     ui.render(width, height, density, state.sceneObjects, state.selectedObject,
               state.activeTool, state.playing, state.cameraYaw, state.cameraPitch,
-              state.status);
+              state.cameraDistance, state.status);
     if (!eglSwapBuffers(display, surface)) {
       const EGLint error = eglGetError();
       if (error == EGL_CONTEXT_LOST) {
@@ -1175,6 +1179,29 @@ static int32_t onInputEvent(android_app *app, AInputEvent *event)
   const float timeline = std::min(104.0f, height * 0.22f);
   const float inspector = width >= 720.0f ? 206.0f : 0.0f;
 
+  const size_t pointerCount = AMotionEvent_getPointerCount(event);
+
+  if (action == AMOTION_EVENT_ACTION_POINTER_DOWN && pointerCount >= 2) {
+    auto &state = native->state;
+    const float x0 = AMotionEvent_getX(event, 0) / native->density;
+    const float y0 = AMotionEvent_getY(event, 0) / native->density;
+    const float x1 = AMotionEvent_getX(event, 1) / native->density;
+    const float y1 = AMotionEvent_getY(event, 1) / native->density;
+    const float dx = x1 - x0, dy = y1 - y0;
+    state.pinchStartDistance = std::max(1.0f, std::sqrt(dx * dx + dy * dy));
+    state.pinchStartCameraDistance = state.cameraDistance;
+    state.pinching = true;
+    state.pointerInViewport = (x0 + x1) * 0.5f >= 58.0f &&
+        (x0 + x1) * 0.5f < width - inspector &&
+        (y0 + y1) * 0.5f >= 54.0f &&
+        (y0 + y1) * 0.5f < height - timeline;
+    state.pointerMoved = true;
+    state.gestureObject = 0;
+    if (state.gesturePreviewActive) state.cancelGesture();
+    state.status = "CAMERA ZOOM";
+    return 1;
+  }
+
   if (action == AMOTION_EVENT_ACTION_DOWN) {
     auto &state = native->state;
     state.downX = state.lastX = x;
@@ -1209,6 +1236,29 @@ static int32_t onInputEvent(android_app *app, AInputEvent *event)
     return 1;
   }
 
+  if (action == AMOTION_EVENT_ACTION_MOVE && native->state.pinching && pointerCount >= 2) {
+    auto &state = native->state;
+    const float x0 = AMotionEvent_getX(event, 0) / native->density;
+    const float y0 = AMotionEvent_getY(event, 0) / native->density;
+    const float x1 = AMotionEvent_getX(event, 1) / native->density;
+    const float y1 = AMotionEvent_getY(event, 1) / native->density;
+    const float dx = x1 - x0, dy = y1 - y0;
+    const float currentDistance = std::max(1.0f, std::sqrt(dx * dx + dy * dy));
+    state.cameraDistance = std::clamp(
+        state.pinchStartCameraDistance * state.pinchStartDistance / currentDistance,
+        1.8f, 30.0f);
+    state.status = "CAMERA ZOOM";
+    return 1;
+  }
+
+  if (action == AMOTION_EVENT_ACTION_POINTER_UP && native->state.pinching) {
+    native->state.pinching = false;
+    native->state.dragging = false;
+    native->state.pointerInViewport = false;
+    native->state.gestureObject = 0;
+    return 1;
+  }
+
   if (action == AMOTION_EVENT_ACTION_MOVE && native->state.dragging) {
     auto &state = native->state;
     const float dx = x - state.downX;
@@ -1232,6 +1282,12 @@ static int32_t onInputEvent(android_app *app, AInputEvent *event)
 
   if (action == AMOTION_EVENT_ACTION_UP) {
     auto &state = native->state;
+    if (state.pinching) {
+      state.pinching = false;
+      state.dragging = false;
+      state.pointerInViewport = false;
+      return 1;
+    }
     const float dx = x - state.downX;
     const float dy = y - state.downY;
     if (state.dragging && state.pointerInViewport && state.pointerMoved) {
@@ -1255,6 +1311,7 @@ static int32_t onInputEvent(android_app *app, AInputEvent *event)
     if (state.gesturePreviewActive) state.cancelGesture();
     state.cameraYaw = state.downCameraYaw;
     state.cameraPitch = state.downCameraPitch;
+    state.pinching = false;
     state.dragging = false;
     state.pointerInViewport = false;
     state.pointerMoved = false;
