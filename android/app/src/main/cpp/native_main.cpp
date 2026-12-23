@@ -76,6 +76,9 @@ class NativeUiRenderer {
 
     loadFont();
     loadIcons(assets);
+    solidBatch_.reserve(6000);
+    iconBatch_.reserve(240);
+    textBatch_.reserve(2400);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDisable(GL_DEPTH_TEST);
@@ -373,8 +376,6 @@ class NativeUiRenderer {
     if (!fontTexture_) return;
     const float scale = size / 22.0f;
     float penX = x, penY = y;
-    std::vector<Vertex> vertices;
-    vertices.reserve(value.size() * 6);
     for (unsigned char ch : value) {
       if (ch < 32 || ch > 127) ch = '?';
       stbtt_aligned_quad q{};
@@ -387,9 +388,8 @@ class NativeUiRenderer {
                      q.y1 * scale + y * (1.0f - scale), q.s1, q.t1, color};
       const Vertex d{q.x0 * scale + x * (1.0f - scale),
                      q.y1 * scale + y * (1.0f - scale), q.s0, q.t1, color};
-      vertices.insert(vertices.end(), {a, b, c, a, c, d});
+      textBatch_.insert(textBatch_.end(), {a, b, c, a, c, d});
     }
-    textBatch_.insert(textBatch_.end(), vertices.begin(), vertices.end());
   }
 
   void drawCube(float cx, float cy, float size, float yaw, float pitch)
