@@ -8,14 +8,17 @@
 
 namespace autocraft {
 
-/// Plain scene container. It performs no validation: all mutation must go
-/// through commands (command.hpp) so that it is validated and undoable.
+/// Plain scene container. It performs no validation: all mutation must
+/// go through commands (command.hpp) so that it is validated and undoable.
 class Scene {
  public:
   std::size_t object_count() const noexcept { return objects_.size(); }
 
   const Object *find(ObjectId id) const;
   Object *find(ObjectId id);
+
+  /// Read-only object map. Callers must hold the owning Engine lock.
+  const std::map<ObjectId, Object> &objects() const noexcept { return objects_; }
 
   /// Ids are never reused, even after undo or delete.
   ObjectId allocate_id() noexcept { return next_id_++; }
