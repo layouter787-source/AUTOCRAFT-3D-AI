@@ -26,7 +26,8 @@
 - [x] Replace the fixed decorative cube with geometry-derived mesh wire edges.
 - [x] Apply object scale, XYZ rotation, translation and orbit camera projection.
 - [x] Cache scene snapshots after mutations rather than copying geometry every frame.
-- [ ] Add shaded surface rendering, depth buffer, normals and lighting.
+- [x] Add depth-tested triangle surfaces with per-face normals and basic diffuse lighting.
+- [ ] Add physically based materials, shadows, environment lighting and shader/material nodes.
 - [ ] Add camera orbit, pan, pinch zoom, focus selected and orthographic presets.
 - [x] Add touch selection using projected mesh bounds and selected-object highlighting.
 - [x] Add basic native Move (XY plane), Rotate (X/Z) and uniform Scale gestures; commit each completed gesture as one undoable engine command.
