@@ -4,6 +4,7 @@
 #include <android/configuration.h>
 #include <android/asset_manager_jni.h>
 #include <android/log.h>
+#include <android/input.h>
 #include <android/native_window.h>
 #include <android_native_app_glue.h>
 #include <EGL/egl.h>
@@ -14,6 +15,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstddef>
 #include <cstring>
 #include <string>
 #include <unordered_map>
@@ -21,7 +23,9 @@
 #include <vector>
 
 #include "autocraft/engine.hpp"
+#define NANOSVG_IMPLEMENTATION
 #include "third_party/nanosvg.h"
+#define NANOSVGRAST_IMPLEMENTATION
 #include "third_party/nanosvgrast.h"
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "third_party/stb_truetype.h"
