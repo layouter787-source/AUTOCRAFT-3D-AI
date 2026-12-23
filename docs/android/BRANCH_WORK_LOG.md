@@ -1,38 +1,43 @@
-# Android mobile port — branch work log
+# Android full-suite branch work log
 
-## 2026-12-23 — Prisma-class product direction
+## 2026-12-23 — Native C++ Android direction
 
-**Branch created:** `feature/android-prisma3d-blender-mobile`  
-**Base:** `autocraft/android-porting-foundation`  
+**Branch:** `feature/android-full-blender-suite`  
+**Base:** `feature/android-prisma3d-blender-mobile`  
 **Repository:** `layouter787-source/AUTOCRAFT-3D-AI`
 
-### Repository inspection
-
-- Confirmed the repository is a Blender source mirror with a pre-existing Android foundation branch.
-- Preserved the existing Android Gradle/Compose project, JNI bridge and C++ core; did not replace working files with a second scaffold.
-- Confirmed the native prototype currently exposes primitive creation, object transforms, deletion, undo/redo, object count and error reporting through JNI.
-- Confirmed the current Compose activity is a minimal native-core test screen, not a complete 3D editor.
-- Confirmed the current CMake app target links the independent `android/core` library; this is not yet proof that Blender's own source modules compile for Android.
+### Decisions
+- AUTOCRAFT 3D AI remains the product identity. Prisma 3D is only a reference for touch-friendly mobile interaction.
+- The application is C++ only: no Kotlin application source, no Java Activity source, and no Compose UI.
+- Use framework `android.app.NativeActivity`, NDK `native_app_glue`, C++17 and CMake; use Gradle Groovy scripts for packaging.
+- The product scope includes all Blender creative domains, including Grease Pencil 2D and the 3D pipeline.
 
 ### Changes in this branch
+- Removed the existing Kotlin Activity, ViewModel, bridge and wrapper sources.
+- Removed Kotlin Gradle DSL, version catalog and Compose dependencies.
+- Added Groovy settings/root/app Gradle scripts and pinned Gradle distribution properties.
+- Reconfigured the manifest to launch framework NativeActivity and load `libmain.so`.
+- Reconfigured CMake to link the existing `android/core` C++ engine and NDK native activity glue.
+- Added `native_main.cpp`: C++ event loop, EGL/GLES3 UI shell, touch handling, grid/cube viewport placeholder, native font atlas, NanoSVG icon rasterization and scene-core calls for create/undo/redo.
+- Bundled selected upstream Lucide SVG assets and the Lucide ISC license.
+- Added NanoSVG and stb_truetype headers with third-party notices.
+- Batched solid UI geometry, text glyphs and Lucide icon drawing; all icons share one GPU texture atlas.
+- Added full Blender feature specification, Android porting matrix, C++-only architecture and third-party notices.
+- Updated README and agent instructions to make the C++-only rule authoritative.
 
-- Added `PRISMA_CLASS_MOBILE_PRODUCT_SPEC.md` with the mobile-first product scope, advanced-tool roadmap, architecture and measurable performance requirements.
-- Added `ANDROID_MVP_IMPLEMENTATION_PLAN.md` with staged milestones and release gates.
-- Added this log to distinguish repository facts from intended work.
-
-### Validation
-
-- Repository metadata and existing source files were inspected through GitHub.
-- No Android build was run in this session.
-- No APK was generated or tested.
-- No Blender subsystem is claimed as integrated.
-- Build and device validation remain required before describing the Android app as functional.
+### Validation status
+- GitHub branch and file mutations were verified.
+- Source/configuration changes were inspected statically.
+- No Android Gradle/NDK build was executed in this session.
+- No APK was generated or installed.
+- No Blender subsystem has yet been proven to build or run on Android.
+- The current wireframe cube/grid is a viewport shell, not a connected Blender renderer or real scene renderer.
 
 ### Next engineering sequence
-
-1. Inspect and run the existing native core tests.
-2. Complete Android Gradle/NDK CI and validate a debug APK on ARM64.
-3. Build a real viewport proof (grid, axes, cube, camera controls).
-4. Connect the existing scene core to a touch-first editor UI.
-5. Audit and integrate a first Blender subsystem (Blenlib, then BMesh) behind an isolated adapter.
-6. Add GLB import/export and project persistence before expanding into animation, rigging and sculpting.
+1. Add/verify Gradle wrapper scripts and run Android ARM64 CI.
+2. Fix all compile/link/runtime errors from the first native APK build.
+3. Connect C++ scene geometry to the viewport with GPU buffer streaming.
+4. Implement persistent project storage and GLB import/export.
+5. Port BLI/DNA/BKE/BMesh dependency closures behind the stable C++ command API.
+6. Add 3D editing tools, then Grease Pencil frame/layer/stroke support.
+7. Continue through animation/rigging, nodes, shading, render/compositor, VSE, VFX, simulation and extensions.
