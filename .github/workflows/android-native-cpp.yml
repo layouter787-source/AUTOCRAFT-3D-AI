@@ -36,6 +36,10 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
       - name: Install pinned Android toolchains
         run: |
           sdkmanager --install \
