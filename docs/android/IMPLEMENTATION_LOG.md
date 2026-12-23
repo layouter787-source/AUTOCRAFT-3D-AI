@@ -138,3 +138,25 @@ This log separates source changes from successful builds and device validation. 
 - Cylinder and cone use fixed 32-segment radial tessellation.
 - Primitive dimensions are fixed to 1 meter in the current quick-create menu; a numeric create dialog is not implemented.
 - The primitive menu and new mesh generators are awaiting CI verification for the latest commits.
+
+## 2026-12-23 — Shared 3D camera, world-space grid and touch navigation
+
+### Implemented
+- Added a shared C++ orbit camera with world-space target, perspective projection, bounded orbit, zoom and view-plane pan.
+- Reused the same camera projection in mesh rendering, selected-axis indicator and CPU triangle picking, so the viewed mesh and hit testing follow one camera.
+- Replaced the screen-aligned grid with a perspective grid projected from the XZ world plane (Y up), including world axes.
+- Made Navigate the initial active tool; one-finger drag orbits the camera without requiring a hidden mode switch.
+- Two-finger pinch now changes camera distance while movement of the two-finger midpoint pans the camera target.
+- Touch-cancel restores the starting camera state for an interrupted pinch.
+- Added host tests for center projection, directional projection, orbit, pitch bounds, zoom bounds and pan.
+
+### Validation
+- C++ host test job passed on commit `192cf99a1c41d45d4ca705f795a245eaf941b963`.
+- Android ARM64 debug APK build and artifact upload steps passed in workflow run `51294044059`.
+- This verifies compilation only. No physical-device runtime, frame-time, GPU, battery or thermal validation has been performed.
+
+### Known limits — not Blender parity
+- The APK still links the separate `android/core` prototype, not Blender BKE/BMesh/depsgraph/DNA/GPU or the real Blender editor stack.
+- The material system is still hardcoded viewport tint plus flat diffuse lighting; there are no Principled/PBR materials, texture nodes, shadow maps, EEVEE or Cycles.
+- The current tools are not yet a complete editable mesh workflow. Full axis gizmos, orthographic views, focus-selected, Edit Mode operators, sculpting, UV, animation, Grease Pencil 2D and render/compositor/VSE remain incomplete.
+- CI does not substitute for installation and interaction tests on a physical Android device.
