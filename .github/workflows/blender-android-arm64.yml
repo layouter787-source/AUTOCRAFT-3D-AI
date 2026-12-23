@@ -1,4 +1,5 @@
 name: Blender Android ARM64 engine and APK build
+# Re-trigger after native GHOST candidate source import
 
 on:
   workflow_dispatch:
