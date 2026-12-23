@@ -34,6 +34,9 @@ struct Mesh {
 enum class PrimitiveKind : int {
   Cube = 0,
   Plane = 1,
+  Sphere = 2,
+  Cylinder = 3,
+  Cone = 4,
 };
 
 struct Object {
