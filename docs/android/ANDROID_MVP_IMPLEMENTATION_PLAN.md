@@ -9,25 +9,29 @@
 - [x] Create an isolated full-suite feature branch.
 - [x] Remove Kotlin Activities, ViewModel and JNI wrapper classes.
 - [x] Remove Kotlin Gradle DSL and Compose dependencies.
-- [x] Add Gradle Groovy scripts and a pinned wrapper distribution.
+- [x] Add Gradle Groovy scripts and pinned wrapper distribution.
 - [x] Configure framework NativeActivity and NDK native_app_glue.
 - [x] Keep the existing C++ scene core in the Android CMake build.
 - [x] Add a C++ EGL/OpenGL ES 3 UI shell.
-- [x] Vendor NanoSVG and stb_truetype headers.
-- [x] Bundle Lucide SVG assets and ISC notice.
-- [x] Add native UI geometry batching and a single Lucide GPU atlas.
-- [ ] Run Gradle/NDK CI and produce a debug APK.
-- [ ] Test installation, lifecycle, surface recreation, touch and font/icon loading on an ARM64 device.
+- [x] Bundle NanoSVG, stb_truetype and Lucide SVG assets with notices.
+- [x] Batch solid UI, icons and text; rasterize icons into one GPU atlas.
+- [x] Add GitHub Actions host tests and ARM64 APK build.
+- [x] First CI: C++ core tests and Android ARM64 debug APK both succeeded.
+- [ ] Re-run CI after the latest scene snapshot and viewport integration changes.
+- [ ] Install and validate APK on a physical ARM64 device.
 
 ## Milestone 1 — Real 3D viewport and scene binding
 
-- [ ] Render actual native scene geometry, not a placeholder wire cube.
+- [x] Add a mutex-protected scene snapshot API with actual triangle meshes and transforms.
+- [x] Replace the fixed decorative cube with geometry-derived mesh wire edges.
+- [x] Apply object scale, XYZ rotation, translation and orbit camera projection.
+- [x] Cache scene snapshots after mutations rather than copying geometry every frame.
+- [ ] Add shaded surface rendering, depth buffer, normals and lighting.
 - [ ] Add camera orbit, pan, pinch zoom, focus selected and orthographic presets.
 - [ ] Add selection/picking and object highlight.
-- [ ] Add primitives, transform gizmos and local/global coordinates.
-- [ ] Connect the native C++ scene core to viewport buffers.
-- [ ] Add stable object IDs, outliner queries and object properties.
-- [ ] Implement save/open/autosave/recovery and versioned project container.
+- [ ] Add transform gizmos and working move/rotate/scale UI commands.
+- [ ] Add stable outliner queries and object properties.
+- [ ] Add persistent project storage, recovery and versioned project container.
 - [ ] Validate GLB import/export round trips.
 
 ## Milestone 2 — Blender foundation integration
@@ -41,7 +45,7 @@
 7. Grease Pencil stroke/frame/layer data.
 8. Node system and procedural evaluation.
 
-For each module, pin the Blender revision and record CMake dependency closure, generated code, external libs, patches, NDK build logs, binary-size cost, runtime tests and memory.
+For each module, pin the Blender revision and record CMake dependency closure, generated code, external libraries, patches, NDK build logs, binary-size cost, runtime tests and memory.
 
 ## Milestone 3 — Core modeling and sculpting
 
