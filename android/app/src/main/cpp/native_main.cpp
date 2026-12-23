@@ -1190,12 +1190,12 @@ static int32_t onInputEvent(android_app *app, AInputEvent *event)
     const float dx = x1 - x0, dy = y1 - y0;
     state.pinchStartDistance = std::max(1.0f, std::sqrt(dx * dx + dy * dy));
     state.pinchStartCameraDistance = state.cameraDistance;
-    state.pinching = true;
     state.pointerInViewport = (x0 + x1) * 0.5f >= 58.0f &&
         (x0 + x1) * 0.5f < width - inspector &&
         (y0 + y1) * 0.5f >= 54.0f &&
         (y0 + y1) * 0.5f < height - timeline;
-    state.pointerMoved = true;
+    state.pinching = state.pointerInViewport;
+    state.pointerMoved = state.pointerInViewport;
     state.gestureObject = 0;
     if (state.gesturePreviewActive) state.cancelGesture();
     state.status = "CAMERA ZOOM";
