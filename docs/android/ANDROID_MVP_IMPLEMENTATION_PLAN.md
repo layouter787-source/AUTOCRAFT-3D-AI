@@ -34,7 +34,9 @@
 - [ ] Replace projected-bounds picking with GPU/triangle-accurate picking and full axis-constrained transform gizmos.
 - [ ] Add world/local transform spaces, axis locks, numeric entry and non-uniform scale.
 - [ ] Add stable outliner queries and object properties.
-- [ ] Add persistent project storage, recovery and versioned project container.
+- [x] Add a bounded, versioned binary project container preserving mesh data, IDs, names and transforms.
+- [x] Wire native Save/Open to app-private Android storage; validate the complete project before atomically replacing the scene and resetting history.
+- [ ] Add Android Storage Access Framework import/export, autosave and crash recovery.
 - [ ] Validate GLB import/export round trips.
 
 ## Milestone 2 — Blender foundation integration
