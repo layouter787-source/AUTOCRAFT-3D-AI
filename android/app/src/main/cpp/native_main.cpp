@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "autocraft/engine.hpp"
+#include "autocraft/viewport_camera.hpp"
 #include "autocraft/limits.hpp"
 #include "autocraft/project_io.hpp"
 #define NANOSVG_IMPLEMENTATION
@@ -119,8 +120,8 @@ class NativeUiRenderer {
   void render(float widthPx, float heightPx, float density,
               const std::vector<autocraft::Object> &objects,
               autocraft::ObjectId selectedObject,
-              int activeTool, bool playing, float cameraYaw, float cameraPitch,
-              float cameraDistance, bool primitiveMenuOpen,
+              int activeTool, bool playing, const autocraft::OrbitCamera &camera,
+              bool primitiveMenuOpen,
               const std::string &message)
   {
     if (!ready_) return;
@@ -187,19 +188,10 @@ class NativeUiRenderer {
            activeTool == i ? rgb(0xC4E2FF) : rgb(0xA2AFBF));
     }
 
-    // Viewport grid and axes.
-    const float step = 28.0f;
-    for (float x = vx + step; x < vx + vw; x += step) {
-      line(x, vy, x, vy + vh, 0.65f, rgb(0x293441));
-    }
-    for (float y = vy + step; y < vy + vh; y += step) {
-      line(vx, y, vx + vw, y, 0.65f, rgb(0x293441));
-    }
-    line(vx, vy + vh * 0.52f, vx + vw, vy + vh * 0.52f, 1.1f, rgb(0x8E6262, 210));
-    line(vx + vw * 0.5f, vy, vx + vw * 0.5f, vy + vh, 1.1f, rgb(0x5E9279, 210));
+    // The ground grid is projected from world space by drawScene, not drawn
+    // as screen-aligned 2D decoration.
     drawScene(vx + vw * 0.5f, vy + vh * 0.48f,
-              std::min(vw, vh), cameraYaw, cameraPitch, cameraDistance,
-              objects, selectedObject);
+              std::min(vw, vh), camera, objects, selectedObject);
     text("USER PERSPECTIVE", vx + 12, vy + 20, 9, rgb(0xA0AEC0));
     if (!objects.empty()) {
       std::size_t vertices = 0;
@@ -499,22 +491,57 @@ class NativeUiRenderer {
   }
 
   void drawScene(float cx, float cy, float viewportSize,
-                  float yaw, float pitch, float cameraDistance,
+                  const autocraft::OrbitCamera &camera,
                   const std::vector<autocraft::Object> &objects,
                   autocraft::ObjectId selectedObject)
   {
+    const float focal = viewportSize * 0.9f;
+    auto depthToNdc = [](float depth) {
+      constexpr float nearValue = 0.1f, farValue = 100.0f;
+      const float normalized = std::clamp((depth - nearValue) / (farValue - nearValue),
+                                          0.0f, 1.0f);
+      return normalized * 2.0f - 1.0f;
+    };
+
+    // Perspective ground grid on the XZ plane (Y is up). The grid follows the
+    // camera target while remaining anchored to world coordinates.
+    constexpr int gridHalfExtent = 16;
+    const int gridCenterX = static_cast<int>(std::floor(camera.target.x));
+    const int gridCenterZ = static_cast<int>(std::floor(camera.target.z));
+    for (int i = -gridHalfExtent; i <= gridHalfExtent; ++i) {
+      const float gx = static_cast<float>(gridCenterX + i);
+      const float gz = static_cast<float>(gridCenterZ + i);
+      const auto x0 = camera.project({gx, 0.0f, camera.target.z - gridHalfExtent},
+                                     cx, cy, focal);
+      const auto x1 = camera.project({gx, 0.0f, camera.target.z + gridHalfExtent},
+                                     cx, cy, focal);
+      const auto z0 = camera.project({camera.target.x - gridHalfExtent, 0.0f, gz},
+                                     cx, cy, focal);
+      const auto z1 = camera.project({camera.target.x + gridHalfExtent, 0.0f, gz},
+                                     cx, cy, focal);
+      const Color xColor = (gridCenterX + i == 0) ? rgb(0xC87575, 190) : rgb(0x536171, 105);
+      const Color zColor = (gridCenterZ + i == 0) ? rgb(0x6F9BD2, 190) : rgb(0x536171, 105);
+      if (x0.visible && x1.visible) {
+        meshLine(x0.x, x0.y, depthToNdc(x0.depth),
+                 x1.x, x1.y, depthToNdc(x1.depth), 1.0f, xColor);
+      }
+      if (z0.visible && z1.visible) {
+        meshLine(z0.x, z0.y, depthToNdc(z0.depth),
+                 z1.x, z1.y, depthToNdc(z1.depth), 1.0f, zColor);
+      }
+    }
+    const auto y0 = camera.project({0.0f, 0.0f, 0.0f}, cx, cy, focal);
+    const auto y1 = camera.project({0.0f, 3.0f, 0.0f}, cx, cy, focal);
+    if (y0.visible && y1.visible) {
+      meshLine(y0.x, y0.y, depthToNdc(y0.depth),
+               y1.x, y1.y, depthToNdc(y1.depth), 2.0f, rgb(0x70BF8B, 210));
+    }
+
     if (objects.empty()) {
       text("EMPTY SCENE  •  TAP + TO CREATE A MESH",
            cx - 112.0f, cy, 9, rgb(0x8293A7));
       return;
     }
-
-    const float yawSin = std::sin(yaw);
-    const float yawCos = std::cos(yaw);
-    const float pitchSin = std::sin(pitch);
-    const float pitchCos = std::cos(pitch);
-    const float focal = viewportSize * 0.9f;
-    constexpr float nearPlane = 0.1f;
     auto depthToNdc = [](float depth) {
       constexpr float nearValue = 0.1f, farValue = 100.0f;
       const float normalized = std::clamp((depth - nearValue) / (farValue - nearValue),
@@ -554,14 +581,11 @@ class NativeUiRenderer {
         z = z2 + transform.translation_m.z;
         worldPositions[i] = {x, y, z};
 
-        const float viewX = x * yawCos - z * yawSin;
-        const float viewZ = x * yawSin + z * yawCos;
-        const float viewY = y * pitchCos - viewZ * pitchSin;
-        const float depth = cameraDistance + y * pitchSin + viewZ * pitchCos;
-        if (depth <= nearPlane || !std::isfinite(depth)) continue;
-        projected[i] = {cx + viewX * focal / depth, cy - viewY * focal / depth};
-        projectedDepth[i] = depthToNdc(depth);
-        visible[i] = std::isfinite(projected[i][0]) && std::isfinite(projected[i][1]);
+        const auto point = camera.project({x, y, z}, cx, cy, focal);
+        if (!point.visible) continue;
+        projected[i] = {point.x, point.y};
+        projectedDepth[i] = depthToNdc(point.depth);
+        visible[i] = true;
       }
 
       const std::uint32_t colorCode = static_cast<std::uint32_t>(object.id % 3);
@@ -627,15 +651,12 @@ class NativeUiRenderer {
       if (selected) {
         auto projectWorld = [&](float wx, float wy, float wz,
                                 float *sx, float *sy, float *sz) {
-          const float viewX = wx * yawCos - wz * yawSin;
-          const float viewZ = wx * yawSin + wz * yawCos;
-          const float viewY = wy * pitchCos - viewZ * pitchSin;
-          const float depth = cameraDistance + wy * pitchSin + viewZ * pitchCos;
-          if (depth <= nearPlane || !std::isfinite(depth)) return false;
-          *sx = cx + viewX * focal / depth;
-          *sy = cy - viewY * focal / depth;
-          *sz = depthToNdc(depth);
-          return std::isfinite(*sx) && std::isfinite(*sy);
+          const auto point = camera.project({wx, wy, wz}, cx, cy, focal);
+          if (!point.visible) return false;
+          *sx = point.x;
+          *sy = point.y;
+          *sz = depthToNdc(point.depth);
+          return true;
         };
         const auto &origin = object.transform.translation_m;
         float ox = 0, oy = 0, oz = 0;
@@ -769,7 +790,7 @@ class NativeUiRenderer {
 struct EditorState {
   autocraft::Engine engine;
   std::vector<autocraft::Object> sceneObjects;
-  int activeTool = 0;
+  int activeTool = 3;
   int cubeCounter = 0;
   bool playing = false;
   bool primitiveMenuOpen = false;
@@ -779,10 +800,11 @@ struct EditorState {
   float downX = 0, downY = 0;
   float lastX = 0, lastY = 0;
   float downCameraYaw = 0.65f, downCameraPitch = 0.35f;
-  float cameraYaw = 0.65f, cameraPitch = 0.35f;
-  float cameraDistance = 4.5f;
   float pinchStartDistance = 1.0f;
   float pinchStartCameraDistance = 4.5f;
+  float pinchStartMidX = 0.0f, pinchStartMidY = 0.0f;
+  autocraft::OrbitCamera camera;
+  autocraft::Vec3 pinchStartCameraTarget{};
   bool pinching = false;
   autocraft::ObjectId selectedObject = 0;
   autocraft::ObjectId gestureObject = 0;
@@ -817,9 +839,6 @@ struct EditorState {
     const float cx = vx + vw * 0.5f;
     const float cy = vy + vh * 0.48f;
     const float focal = std::min(vw, vh) * 0.9f;
-    const float yawSin = std::sin(cameraYaw), yawCos = std::cos(cameraYaw);
-    const float pitchSin = std::sin(cameraPitch), pitchCos = std::cos(cameraPitch);
-    constexpr float nearPlane = 0.1f;
     float nearestDepth = std::numeric_limits<float>::infinity();
     autocraft::ObjectId bestId = 0;
 
@@ -849,16 +868,13 @@ struct EditorState {
         py = y3 + object.transform.translation_m.y;
         pz = z2 + object.transform.translation_m.z;
 
-        const float viewX = px * yawCos - pz * yawSin;
-        const float viewZ = px * yawSin + pz * yawCos;
-        const float viewY = py * pitchCos - viewZ * pitchSin;
-        const float depth = cameraDistance + py * pitchSin + viewZ * pitchCos;
-        if (depth <= nearPlane || !std::isfinite(depth)) continue;
-        projected[i] = {cx + viewX * focal / depth, cy - viewY * focal / depth};
-        const float normalized = std::clamp((depth - nearPlane) / (100.0f - nearPlane),
+        const auto point = camera.project({px, py, pz}, cx, cy, focal);
+        if (!point.visible) continue;
+        projected[i] = {point.x, point.y};
+        const float normalized = std::clamp((point.depth - 0.1f) / (100.0f - 0.1f),
                                             0.0f, 1.0f);
         depths[i] = normalized * 2.0f - 1.0f;
-        visible[i] = std::isfinite(projected[i][0]) && std::isfinite(projected[i][1]);
+        visible[i] = true;
       }
 
       // Test the actual projected triangles, not the object's broad screen bounds.
@@ -1126,8 +1142,8 @@ struct NativeApp {
     const float width = static_cast<float>(ANativeWindow_getWidth(app->window));
     const float height = static_cast<float>(ANativeWindow_getHeight(app->window));
     ui.render(width, height, density, state.sceneObjects, state.selectedObject,
-              state.activeTool, state.playing, state.cameraYaw, state.cameraPitch,
-              state.cameraDistance, state.primitiveMenuOpen, state.status);
+              state.activeTool, state.playing, state.camera,
+              state.primitiveMenuOpen, state.status);
     if (!eglSwapBuffers(display, surface)) {
       const EGLint error = eglGetError();
       if (error == EGL_CONTEXT_LOST) {
@@ -1236,7 +1252,10 @@ static int32_t onInputEvent(android_app *app, AInputEvent *event)
     const float y1 = AMotionEvent_getY(event, 1) / native->density;
     const float dx = x1 - x0, dy = y1 - y0;
     state.pinchStartDistance = std::max(1.0f, std::sqrt(dx * dx + dy * dy));
-    state.pinchStartCameraDistance = state.cameraDistance;
+    state.pinchStartCameraDistance = state.camera.distance;
+    state.pinchStartMidX = (x0 + x1) * 0.5f;
+    state.pinchStartMidY = (y0 + y1) * 0.5f;
+    state.pinchStartCameraTarget = state.camera.target;
     state.pointerInViewport = (x0 + x1) * 0.5f >= 58.0f &&
         (x0 + x1) * 0.5f < width - inspector &&
         (y0 + y1) * 0.5f >= 54.0f &&
@@ -1253,8 +1272,8 @@ static int32_t onInputEvent(android_app *app, AInputEvent *event)
     auto &state = native->state;
     state.downX = state.lastX = x;
     state.downY = state.lastY = y;
-    state.downCameraYaw = state.cameraYaw;
-    state.downCameraPitch = state.cameraPitch;
+    state.downCameraYaw = state.camera.yaw;
+    state.downCameraPitch = state.camera.pitch;
     state.dragging = true;
     state.pointerMoved = false;
     const float menuX = std::max(62.0f, width - 286.0f);
@@ -1295,10 +1314,18 @@ static int32_t onInputEvent(android_app *app, AInputEvent *event)
     const float y1 = AMotionEvent_getY(event, 1) / native->density;
     const float dx = x1 - x0, dy = y1 - y0;
     const float currentDistance = std::max(1.0f, std::sqrt(dx * dx + dy * dy));
-    state.cameraDistance = std::clamp(
+    state.camera.distance = std::clamp(
         state.pinchStartCameraDistance * state.pinchStartDistance / currentDistance,
         1.8f, 30.0f);
-    state.status = "CAMERA ZOOM";
+    const float midX = (x0 + x1) * 0.5f;
+    const float midY = (y0 + y1) * 0.5f;
+    const float viewportWidth = std::max(80.0f, width - 58.0f - inspector);
+    const float viewportHeight = std::max(80.0f, height - 54.0f - timeline);
+    const float focal = std::min(viewportWidth, viewportHeight) * 0.9f;
+    state.camera.target = state.pinchStartCameraTarget;
+    state.camera.pan(midX - state.pinchStartMidX,
+                     midY - state.pinchStartMidY, focal);
+    state.status = "CAMERA PAN / ZOOM";
     return 1;
   }
 
@@ -1318,8 +1345,8 @@ static int32_t onInputEvent(android_app *app, AInputEvent *event)
 
     if (state.pointerInViewport && state.pointerMoved) {
       if (state.activeTool == 3) {
-        state.cameraYaw = state.downCameraYaw + dx * 0.008f;
-        state.cameraPitch = std::clamp(state.downCameraPitch + dy * 0.006f, -1.25f, 1.25f);
+        state.camera.yaw = state.downCameraYaw + dx * 0.008f;
+        state.camera.pitch = std::clamp(state.downCameraPitch + dy * 0.006f, -1.25f, 1.25f);
         state.status = "ORBIT CAMERA";
       }
       else if (state.gestureObject != 0 && state.activeTool >= 0 && state.activeTool <= 2) {
@@ -1360,8 +1387,8 @@ static int32_t onInputEvent(android_app *app, AInputEvent *event)
   if (action == AMOTION_EVENT_ACTION_CANCEL) {
     auto &state = native->state;
     if (state.gesturePreviewActive) state.cancelGesture();
-    state.cameraYaw = state.downCameraYaw;
-    state.cameraPitch = state.downCameraPitch;
+    state.camera.yaw = state.downCameraYaw;
+    state.camera.pitch = state.downCameraPitch;
     state.pinching = false;
     state.dragging = false;
     state.pointerInViewport = false;
