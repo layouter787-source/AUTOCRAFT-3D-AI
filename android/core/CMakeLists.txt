@@ -10,6 +10,7 @@ add_library(autocraft_core STATIC
   src/command.cpp
   src/engine.cpp
   src/primitives.cpp
+  src/project_io.cpp
   src/scene.cpp
   src/validation.cpp
 )
