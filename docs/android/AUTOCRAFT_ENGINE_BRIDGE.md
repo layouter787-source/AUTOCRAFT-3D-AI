@@ -44,3 +44,13 @@ The imported `android/` project is intentionally retained as a migration referen
 ## Current truth
 
 The upstream Android platform work is an initial port, not a finished phone-first Blender UX. The imported AUTOCRAFT prototype is useful source material, not a complete Blender port. Neither fact should be hidden in status reports or APK labels.
+
+## Native GHOST backend investigation
+
+A Blender contributor has an open Draft/WIP proposal, PR #166113, that adds a native Android GHOST backend and makes SDL optional. Its native event loop is based on AndroidX GameActivity's native app glue; GHOST handles Android window lifecycle and translates touch/pen events, while the small Android Activity is changed from SDLActivity to GameActivity. The PR also adds multi-finger tap events and stylus input support.
+
+This is a much better technical base for native C++ window/input handling than swapping SDLActivity for a bare NativeActivity. It does **not** mean the whole Android package has no Java: GameActivity still supplies the Android platform Activity layer. The rendering, Blender engine, GHOST backend and application behavior remain native C++; the proposal does not use Kotlin for the app UI.
+
+The proposal is still marked Draft/WIP and is not merged upstream. AUTOCRAFT therefore does not import it blindly. Workflow `.github/workflows/blender-android-native-ghost-compat.yml` fetches the contributor branch and checks whether its two native-backend commits apply cleanly to the pinned Blender Android source. Only after compatibility and a real ARM64 build pass should these changes be committed into the product branch.
+
+Reference: Blender PR [#166113 — WIP: Android ghost native](https://projects.blender.org/blender/blender/pulls/166113).
