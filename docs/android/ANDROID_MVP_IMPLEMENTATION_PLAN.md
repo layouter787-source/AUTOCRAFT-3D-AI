@@ -16,8 +16,9 @@
 - [x] Bundle NanoSVG, stb_truetype and Lucide SVG assets with notices.
 - [x] Batch solid UI, icons and text; rasterize icons into one GPU atlas.
 - [x] Add GitHub Actions host tests and ARM64 APK build.
-- [x] First CI: C++ core tests and Android ARM64 debug APK both succeeded.
-- [ ] Re-run CI after the latest scene snapshot and viewport integration changes.
+- [x] C++ core tests and Android ARM64 debug APK build passed for the native shell.
+- [x] Re-ran CI after the latest camera/navigation changes (workflow run `51294044059`).
+- [ ] Install and validate the latest APK on a physical ARM64 device.
 - [ ] Install and validate APK on a physical ARM64 device.
 
 ## Milestone 1 — Real 3D viewport and scene binding
@@ -28,13 +29,14 @@
 - [x] Cache scene snapshots after mutations rather than copying geometry every frame.
 - [x] Add depth-tested triangle surfaces with per-face normals and basic diffuse lighting.
 - [ ] Add physically based materials, shadows, environment lighting and shader/material nodes.
-- [ ] Add camera orbit, pan, pinch zoom, focus selected and orthographic presets.
+- [x] Add single-finger camera orbit and two-finger pan + pinch zoom with a shared camera used by render and picking.
+- [ ] Add focus selected and orthographic presets.
 - [x] Add touch selection using projected mesh bounds and selected-object highlighting.
 - [x] Add basic native Move (XY plane), Rotate (X/Z) and uniform Scale gestures; commit each completed gesture as one undoable engine command.
 - [x] Bind tablet transform inspector to the selected object's real transform values.
 - [x] Replace projected-bounds selection with CPU projected-triangle picking and nearest-depth object selection.
 - [x] Add two-finger pinch zoom on the viewport with bounded camera distance.
-- [ ] Add GPU picking, full axis-constrained transform gizmos and two-finger pan.
+- [ ] Add GPU picking and full axis-constrained transform gizmos.
 - [ ] Add world/local transform spaces, axis locks, numeric entry and non-uniform scale.
 - [ ] Add stable outliner queries and object properties.
 - [x] Add a bounded, versioned binary project container preserving mesh data, IDs, names and transforms.
