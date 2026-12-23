@@ -80,6 +80,7 @@ class History {
 
   bool can_undo() const noexcept { return !undo_.empty(); }
   bool can_redo() const noexcept { return !redo_.empty(); }
+  void clear() noexcept { undo_.clear(); redo_.clear(); }
 
  private:
   std::vector<std::unique_ptr<Command>> undo_;
