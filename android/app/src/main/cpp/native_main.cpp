@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstring>
 #include <string>
+#include <set>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -104,7 +105,8 @@ class NativeUiRenderer {
 
   bool ready() const { return ready_; }
 
-  void render(float widthPx, float heightPx, float density, int objectCount,
+  void render(float widthPx, float heightPx, float density,
+              const std::vector<autocraft::Object> &objects,
               int activeTool, bool playing, float cameraYaw, float cameraPitch,
               const std::string &message)
   {
@@ -179,9 +181,20 @@ class NativeUiRenderer {
     }
     line(vx, vy + vh * 0.52f, vx + vw, vy + vh * 0.52f, 1.1f, rgb(0x8E6262, 210));
     line(vx + vw * 0.5f, vy, vx + vw * 0.5f, vy + vh, 1.1f, rgb(0x5E9279, 210));
-    drawCube(vx + vw * 0.5f, vy + vh * 0.48f,
-             std::min(vw, vh) * 0.19f, cameraYaw, cameraPitch);
+    drawScene(vx + vw * 0.5f, vy + vh * 0.48f,
+              std::min(vw, vh), cameraYaw, cameraPitch, objects);
     text("USER PERSPECTIVE", vx + 12, vy + 20, 9, rgb(0xA0AEC0));
+    if (!objects.empty()) {
+      std::size_t vertices = 0;
+      std::size_t triangles = 0;
+      for (const auto &object : objects) {
+        vertices += object.mesh.positions_m.size();
+        triangles += object.mesh.triangles.size() / 3;
+      }
+      text("MESH  " + std::to_string(vertices) + " VTX  " +
+               std::to_string(triangles) + " FACES",
+           vx + vw - 190, vy + 20, 8, rgb(0x9CB4CD));
+    }
     text("GRID  |  SOLID  |  ARM64", vx + 12, vy + vh - 14, 8, rgb(0x8795A8));
     text(message.empty() ? "TOUCH A TOOL  •  + TO ADD A CUBE" : message,
          vx + 12, vy + 38, 8, rgb(0x73B9FF));
@@ -392,34 +405,95 @@ class NativeUiRenderer {
     }
   }
 
-  void drawCube(float cx, float cy, float size, float yaw, float pitch)
+  void drawScene(float cx, float cy, float viewportSize,
+                  float yaw, float pitch,
+                  const std::vector<autocraft::Object> &objects)
   {
-    const std::array<std::array<float, 3>, 8> p = {{
-        {{-1,-1,-1}}, {{1,-1,-1}}, {{1,1,-1}}, {{-1,1,-1}},
-        {{-1,-1,1}}, {{1,-1,1}}, {{1,1,1}}, {{-1,1,1}}
-    }};
-    const int edges[12][2] = {
-        {0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},
-        {0,4},{1,5},{2,6},{3,7}
-    };
-    std::array<std::array<float, 2>, 8> projected{};
-    const float sy = std::sin(yaw), cyaw = std::cos(yaw);
-    const float sp = std::sin(pitch), cp = std::cos(pitch);
-    for (int i = 0; i < 8; ++i) {
-      const float rx = p[i][0] * cyaw - p[i][2] * sy;
-      const float rz = p[i][0] * sy + p[i][2] * cyaw;
-      const float ry = p[i][1] * cp - rz * sp;
-      const float rz2 = p[i][1] * sp + rz * cp;
-      projected[i] = {cx + (rx - rz2 * 0.35f) * size,
-                      cy - (ry + rz2 * 0.18f) * size};
+    if (objects.empty()) {
+      text("EMPTY SCENE  •  TAP + TO CREATE A MESH",
+           cx - 112.0f, cy, 9, rgb(0x8293A7));
+      return;
     }
-    for (const auto &edge : edges) {
-      const auto &a = projected[edge[0]];
-      const auto &b = projected[edge[1]];
-      line(a[0], a[1], b[0], b[1], 2.0f, rgb(0xA9CFFF));
+
+    const float yawSin = std::sin(yaw);
+    const float yawCos = std::cos(yaw);
+    const float pitchSin = std::sin(pitch);
+    const float pitchCos = std::cos(pitch);
+    const float focal = viewportSize * 0.9f;
+    constexpr float cameraDistance = 4.5f;
+
+    for (const autocraft::Object &object : objects) {
+      const auto &mesh = object.mesh;
+      if (mesh.positions_m.empty() || mesh.triangles.empty()) continue;
+
+      std::vector<std::array<float, 2>> projected(mesh.positions_m.size());
+      std::vector<bool> visible(mesh.positions_m.size(), false);
+
+      for (std::size_t i = 0; i < mesh.positions_m.size(); ++i) {
+        const autocraft::Vec3 &source = mesh.positions_m[i];
+        const autocraft::Transform &transform = object.transform;
+
+        // Object transform: scale, then XYZ Euler rotation, then translation.
+        float x = source.x * transform.scale.x;
+        float y = source.y * transform.scale.y;
+        float z = source.z * transform.scale.z;
+
+        const float rx = transform.rotation_euler_rad.x;
+        const float ry = transform.rotation_euler_rad.y;
+        const float rz = transform.rotation_euler_rad.z;
+
+        const float sx = std::sin(rx), cxr = std::cos(rx);
+        const float sy = std::sin(ry), cyr = std::cos(ry);
+        const float sz = std::sin(rz), czr = std::cos(rz);
+
+        const float y1 = y * cxr - z * sx;
+        const float z1 = y * sx + z * cxr;
+        const float x2 = x * cyr + z1 * sy;
+        const float z2 = -x * sy + z1 * cyr;
+        const float x3 = x2 * czr - y1 * sz;
+        const float y3 = x2 * sz + y1 * czr;
+
+        x = x3 + transform.translation_m.x;
+        y = y3 + transform.translation_m.y;
+        z = z2 + transform.translation_m.z;
+
+        // Orbit camera around the scene origin.
+        const float viewX = x * yawCos - z * yawSin;
+        const float viewZ = x * yawSin + z * yawCos;
+        const float viewY = y * pitchCos - viewZ * pitchSin;
+        const float depth = cameraDistance + y * pitchSin + viewZ * pitchCos;
+        if (depth <= 0.12f || !std::isfinite(depth)) continue;
+
+        projected[i] = {
+            cx + viewX * focal / depth,
+            cy - viewY * focal / depth
+        };
+        visible[i] = std::isfinite(projected[i][0]) && std::isfinite(projected[i][1]);
+      }
+
+      // Derive unique wire edges from the actual triangle index buffer.
+      std::set<std::pair<std::uint32_t, std::uint32_t>> edges;
+      for (std::size_t i = 0; i + 2 < mesh.triangles.size(); i += 3) {
+        const std::uint32_t a = mesh.triangles[i];
+        const std::uint32_t b = mesh.triangles[i + 1];
+        const std::uint32_t d = mesh.triangles[i + 2];
+        if (a >= projected.size() || b >= projected.size() || d >= projected.size()) continue;
+        edges.emplace(std::min(a, b), std::max(a, b));
+        edges.emplace(std::min(b, d), std::max(b, d));
+        edges.emplace(std::min(d, a), std::max(d, a));
+      }
+
+      const std::uint32_t colorCode = static_cast<std::uint32_t>(object.id % 3);
+      const Color meshColor = colorCode == 0 ? rgb(0xA9D5FF)
+                               : colorCode == 1 ? rgb(0xB4DCCB)
+                                                : rgb(0xD7C4F4);
+      for (const auto &edge : edges) {
+        if (!visible[edge.first] || !visible[edge.second]) continue;
+        const auto &a = projected[edge.first];
+        const auto &b = projected[edge.second];
+        line(a[0], a[1], b[0], b[1], 2.0f, meshColor);
+      }
     }
-    line(cx - size * 1.45f, cy, cx + size * 1.45f, cy, 1.3f, rgb(0xBD7474));
-    line(cx, cy - size * 1.45f, cx, cy + size * 1.45f, 1.3f, rgb(0x6DAA86));
   }
 
   void loadFont()
@@ -538,6 +612,7 @@ class NativeUiRenderer {
 
 struct EditorState {
   autocraft::Engine engine;
+  std::vector<autocraft::Object> sceneObjects;
   int activeTool = 0;
   int cubeCounter = 0;
   bool playing = false;
@@ -545,6 +620,13 @@ struct EditorState {
   float lastX = 0, lastY = 0;
   float cameraYaw = 0.65f, cameraPitch = 0.35f;
   std::string status = "READY";
+
+  void refreshScene()
+  {
+    const autocraft::Status result = engine.get_scene_objects(&sceneObjects);
+    if (!result.ok()) status = result.message();
+  }
+
   void addCube()
   {
     autocraft::ObjectId id = 0;
@@ -552,16 +634,19 @@ struct EditorState {
     const autocraft::Status result =
         engine.create_primitive(autocraft::PrimitiveKind::Cube, 1.0f, name, &id);
     status = result.ok() ? "CREATED " + name : result.message();
+    if (result.ok()) refreshScene();
   }
   void undo()
   {
     const auto result = engine.undo();
     status = result.ok() ? "UNDO" : result.message();
+    if (result.ok()) refreshScene();
   }
   void redo()
   {
     const auto result = engine.redo();
     status = result.ok() ? "REDO" : result.message();
+    if (result.ok()) refreshScene();
   }
 };
 
@@ -636,7 +721,7 @@ struct NativeApp {
     if (!eglMakeCurrent(display, surface, surface, context)) return;
     const float width = static_cast<float>(ANativeWindow_getWidth(app->window));
     const float height = static_cast<float>(ANativeWindow_getHeight(app->window));
-    ui.render(width, height, density, static_cast<int>(state.engine.object_count()),
+    ui.render(width, height, density, state.sceneObjects,
               state.activeTool, state.playing, state.cameraYaw, state.cameraPitch,
               state.status);
     if (!eglSwapBuffers(display, surface)) {
