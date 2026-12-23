@@ -12,6 +12,7 @@
 #include "autocraft/limits.hpp"
 #include "autocraft/primitives.hpp"
 #include "autocraft/project_io.hpp"
+#include "autocraft/viewport_camera.hpp"
 
 using namespace autocraft;
 
@@ -50,6 +51,43 @@ ObjectId make_plane(Engine &engine, const char *name = "Plane")
   ObjectId id = 0;
   CHECK(engine.create_primitive(PrimitiveKind::Plane, 1.0f, name, &id).ok());
   return id;
+}
+
+
+void test_viewport_camera_navigation()
+{
+  OrbitCamera camera;
+  const CameraPoint center = camera.project(camera.target, 180.0f, 240.0f, 320.0f);
+  CHECK(center.visible);
+  CHECK(std::fabs(center.x - 180.0f) < 0.001f);
+  CHECK(std::fabs(center.y - 240.0f) < 0.001f);
+  CHECK(std::fabs(center.depth - camera.distance) < 0.001f);
+
+  const CameraPoint right = camera.project({1.0f, 0.0f, 0.0f}, 180.0f, 240.0f, 320.0f);
+  CHECK(right.visible);
+  CHECK(right.x > center.x);
+
+  const float oldYaw = camera.yaw;
+  const float oldPitch = camera.pitch;
+  camera.orbit(40.0f, 20.0f);
+  CHECK(camera.yaw != oldYaw);
+  CHECK(camera.pitch != oldPitch);
+  camera.pitch = 1.24f;
+  camera.orbit(0.0f, 1000.0f);
+  CHECK(camera.pitch <= 1.25f);
+  camera.zoom(0.01f);
+  CHECK(camera.distance >= 1.8f);
+  camera.zoom(100.0f);
+  CHECK(camera.distance <= 30.0f);
+
+  const Vec3 oldTarget = camera.target;
+  camera.pan(20.0f, -12.0f, 400.0f);
+  CHECK(camera.target.x != oldTarget.x ||
+        camera.target.y != oldTarget.y ||
+        camera.target.z != oldTarget.z);
+  CHECK(std::isfinite(camera.target.x));
+  CHECK(std::isfinite(camera.target.y));
+  CHECK(std::isfinite(camera.target.z));
 }
 
 void test_cube_geometry()
@@ -435,6 +473,7 @@ void test_scene_snapshot_tracks_geometry_and_history()
 
 int main()
 {
+  test_viewport_camera_navigation();
   test_cube_geometry();
   test_plane_orientation();
   test_extended_primitive_geometry();
