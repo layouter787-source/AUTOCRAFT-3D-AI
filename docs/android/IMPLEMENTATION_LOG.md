@@ -103,3 +103,22 @@ This log separates source changes from successful builds and device validation. 
 
 ### Validation
 - Android ARM64 build and C++ host tests for this renderer commit are in progress.
+
+
+## 2026-12-23 — Triangle picking and pinch zoom
+
+### Implemented
+- Selection now projects the scene's actual indexed triangles and performs a barycentric point-in-triangle test.
+- When projected triangles overlap, the nearest interpolated camera depth wins instead of a broad object-bounds score.
+- Added a shared camera-distance value used by rendering and picking.
+- Added two-finger pinch zoom, clamped to a safe camera-distance range and accepted only when the gesture begins inside the viewport.
+- Single-finger orbit remains on the Navigate tool; Move/Rotate/Scale continue to act on the selected object.
+
+### Current limits
+- Picking is CPU-based and currently rejects triangles with a vertex behind the near plane rather than clipping the triangle.
+- Depth interpolation is a lightweight screen-space approximation, not an ID-buffer GPU pick.
+- Pinch zoom is implemented; two-finger pan, focus-selected, orthographic views and axis-specific gizmo handles are not yet implemented.
+
+### Validation
+- The renderer commit passed host tests and ARM64 Android build.
+- Triangle picking, camera-distance sharing and pinch-zoom commits are being validated by a newer workflow run.
