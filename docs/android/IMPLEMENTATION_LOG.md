@@ -64,3 +64,22 @@ This log separates source changes from successful builds and device validation. 
 
 ### Validation
 - An Android ARM64 debug build was triggered for commit `e9ba935bc8a5af88513c5ce29e80c62bd54456ce`; its result is tracked separately from source edits.
+
+
+## 2026-12-23 — Versioned native project storage
+
+### Implemented
+- Added a versioned binary project container (format version 1) that serializes complete mesh positions and triangle indices, object IDs, names and transforms.
+- Added bounds for file size, object count, per-mesh and total geometry, plus validation for finite vertex coordinates, valid triangle indices, unique IDs, names and transforms.
+- Added decode validation that rejects unsupported versions, truncated data, corrupt headers and unexpected trailing bytes before changing the active scene.
+- Added an atomic scene-replacement API to the C++ engine. Loading clears the old undo/redo history and preserves object IDs without reusing them.
+- Wired the native Save and Open toolbar actions to the app-private file `autocraft_project.acp`; saving writes a temporary file and renames it after a successful flush.
+- Added host tests covering a cube/plane round trip, transforms, corrupt-header rejection, history reset and next-ID continuity.
+
+### Current limits
+- Save/Open currently use one project in app-private storage. Android's file picker, import/export to shared storage, autosave and crash recovery are not implemented.
+- The project format is versioned but has no backward migration path yet.
+- Physical-device tests for storage lifecycle and interrupted writes have not been run.
+
+### Validation
+- Android ARM64 build and host test results for the project-storage commit are being checked separately.
