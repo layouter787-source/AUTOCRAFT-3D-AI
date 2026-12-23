@@ -1,0 +1,718 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// AUTOCRAFT Android native shell. All application logic and UI rendering are C++.
+#include <android/asset_manager.h>
+#include <android/asset_manager_jni.h>
+#include <android/log.h>
+#include <android/native_window.h>
+#include <android_native_app_glue.h>
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES3/gl3.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "autocraft/engine.hpp"
+#include "third_party/nanosvg.h"
+#include "third_party/nanosvgrast.h"
+#define STB_TRUETYPE_IMPLEMENTATION
+#include "third_party/stb_truetype.h"
+
+#define LOG_TAG "AutoCraftNative"
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+
+namespace autocraft_mobile {
+
+struct Color {
+  GLubyte r, g, b, a;
+};
+static Color rgb(unsigned int value, GLubyte alpha = 255)
+{
+  return {static_cast<GLubyte>((value >> 16) & 0xff),
+          static_cast<GLubyte>((value >> 8) & 0xff),
+          static_cast<GLubyte>(value & 0xff),
+          alpha};
+}
+
+struct Vertex {
+  float x, y, u, v;
+  Color color;
+};
+
+class NativeUiRenderer {
+ public:
+  bool initialize(AAssetManager *assets)
+  {
+    if (!createProgram()) {
+      return false;
+    }
+    glGenVertexArrays(1, &vao_);
+    glGenBuffers(1, &vbo_);
+    glBindVertexArray(vao_);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                          reinterpret_cast<void *>(offsetof(Vertex, x)));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                          reinterpret_cast<void *>(offsetof(Vertex, u)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vertex),
+                          reinterpret_cast<void *>(offsetof(Vertex, color)));
+    glBindVertexArray(0);
+
+    loadFont();
+    loadIcons(assets);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_DEPTH_TEST);
+    ready_ = true;
+    return true;
+  }
+
+  void shutdown()
+  {
+    for (auto &entry : icons_) {
+      if (entry.second) glDeleteTextures(1, &entry.second);
+    }
+    icons_.clear();
+    if (fontTexture_) glDeleteTextures(1, &fontTexture_);
+    if (vbo_) glDeleteBuffers(1, &vbo_);
+    if (vao_) glDeleteVertexArrays(1, &vao_);
+    if (program_) glDeleteProgram(program_);
+    fontTexture_ = vbo_ = vao_ = program_ = 0;
+    ready_ = false;
+  }
+
+  bool ready() const { return ready_; }
+
+  void render(float widthPx, float heightPx, float density, int objectCount,
+              int activeTool, bool playing, float cameraYaw, float cameraPitch,
+              const std::string &message)
+  {
+    if (!ready_) return;
+    density_ = std::max(0.75f, density);
+    width_ = widthPx / density_;
+    height_ = heightPx / density_;
+    glViewport(0, 0, static_cast<GLsizei>(widthPx), static_cast<GLsizei>(heightPx));
+    glClearColor(0.055f, 0.067f, 0.086f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    const float header = 54.0f;
+    const float timeline = std::min(104.0f, height_ * 0.22f);
+    const float tools = 58.0f;
+    const bool tablet = width_ >= 720.0f;
+    const float inspector = tablet ? 206.0f : 0.0f;
+    const float vx = tools;
+    const float vy = header;
+    const float vw = std::max(80.0f, width_ - tools - inspector);
+    const float vh = std::max(80.0f, height_ - header - timeline);
+
+    // App frame.
+    rect(0, 0, width_, header, rgb(0x111720));
+    rect(0, header, tools, height_ - header - timeline, rgb(0x151C26));
+    rect(vx, vy, vw, vh, rgb(0x1B222D));
+    rect(0, height_ - timeline, width_, timeline, rgb(0x121821));
+
+    icon("box", 15, 14, 25, rgb(0x72B6FF));
+    text("AUTOCRAFT 3D", 48, 33, 16, rgb(0xF1F5F9));
+    text("NATIVE WORKSPACE", 48, 46, 8, rgb(0x8290A2));
+
+    // Top actions: open, save, undo, redo and create.
+    const float actionY = 10;
+    const float actionSize = 34;
+    const float actionGap = 7;
+    const std::array<const char *, 5> actions = {
+        "folder-open", "save", "undo-2", "redo-2", "plus"};
+    for (int i = 0; i < 5; ++i) {
+      const float x = width_ - 10.0f - (5 - i) * (actionSize + actionGap);
+      rect(x, actionY, actionSize, actionSize, i == 4 ? rgb(0x24558A) : rgb(0x202B39));
+      icon(actions[i], x + 7, actionY + 7, 20, rgb(0xE5EDF6));
+    }
+    text("OBJECTS " + std::to_string(objectCount), width_ - 224, 48, 8, rgb(0x9BAABD));
+
+    // Tool shelf. The same tool identifiers drive the native command layer later.
+    const std::array<const char *, 8> toolIcons = {
+        "move-3d", "rotate-3d", "scaling", "hand",
+        "pencil", "brush", "eraser", "layers-2"};
+    const std::array<const char *, 8> toolNames = {
+        "MOVE", "ROTATE", "SCALE", "NAVIGATE",
+        "DRAW", "SCULPT", "ERASE", "LAYERS"};
+    for (int i = 0; i < 8; ++i) {
+      const float y = header + 10 + i * 47;
+      if (activeTool == i) {
+        rect(7, y, 44, 42, rgb(0x254B71));
+        rect(5, y + 8, 2.5f, 26, rgb(0x77B8FF));
+      }
+      icon(toolIcons[i], 17, y + 9, 24,
+           activeTool == i ? rgb(0xC4E2FF) : rgb(0xA2AFBF));
+    }
+
+    // Viewport grid and axes.
+    const float step = 28.0f;
+    for (float x = vx + step; x < vx + vw; x += step) {
+      line(x, vy, x, vy + vh, 0.65f, rgb(0x293441));
+    }
+    for (float y = vy + step; y < vy + vh; y += step) {
+      line(vx, y, vx + vw, y, 0.65f, rgb(0x293441));
+    }
+    line(vx, vy + vh * 0.52f, vx + vw, vy + vh * 0.52f, 1.1f, rgb(0x8E6262, 210));
+    line(vx + vw * 0.5f, vy, vx + vw * 0.5f, vy + vh, 1.1f, rgb(0x5E9279, 210));
+    drawCube(vx + vw * 0.5f, vy + vh * 0.48f,
+             std::min(vw, vh) * 0.19f, cameraYaw, cameraPitch);
+    text("USER PERSPECTIVE", vx + 12, vy + 20, 9, rgb(0xA0AEC0));
+    text("GRID  |  SOLID  |  ARM64", vx + 12, vy + vh - 14, 8, rgb(0x8795A8));
+    text(message.empty() ? "TOUCH A TOOL  •  + TO ADD A CUBE" : message,
+         vx + 12, vy + 38, 8, rgb(0x73B9FF));
+
+    if (tablet) {
+      const float ix = width_ - inspector;
+      rect(ix, header, inspector, height_ - header - timeline, rgb(0x171F29));
+      line(ix, header, ix, height_ - timeline, 1, rgb(0x2B3745));
+      text("SCENE", ix + 15, header + 24, 11, rgb(0xE8EEF5));
+      icon("layers-2", ix + inspector - 34, header + 10, 18, rgb(0xA9B8C9));
+      text("COLLECTION", ix + 15, header + 56, 8, rgb(0x8190A3));
+      icon("eye", ix + 15, header + 68, 16, rgb(0xAAB8C8));
+      text("Cube", ix + 40, header + 81, 10, rgb(0xDDE6F0));
+      text("TRANSFORM", ix + 15, header + 126, 9, rgb(0x7FAFE0));
+      text("LOCATION", ix + 15, header + 154, 8, rgb(0x8492A4));
+      text("X  0.00    Y  0.00    Z  0.00", ix + 15, header + 172, 8, rgb(0xD4DDE8));
+      text("ROTATION", ix + 15, header + 204, 8, rgb(0x8492A4));
+      text("X  0.00    Y  0.00    Z  0.00", ix + 15, header + 222, 8, rgb(0xD4DDE8));
+      text("SCALE", ix + 15, header + 254, 8, rgb(0x8492A4));
+      text("X  1.00    Y  1.00    Z  1.00", ix + 15, header + 272, 8, rgb(0xD4DDE8));
+    }
+
+    // Timeline: compact on phones, more room on tablets.
+    const float ty = height_ - timeline;
+    icon(playing ? "pause" : "play", 14, ty + 13, 22, rgb(0xEAF2FA));
+    text("TIMELINE", 48, ty + 28, 10, rgb(0xDCE5EF));
+    text("FRAME  001", 48, ty + 45, 8, rgb(0x8291A4));
+    const float rulerX = 148.0f;
+    const float rulerW = std::max(100.0f, width_ - rulerX - 18.0f);
+    line(rulerX, ty + 36, rulerX + rulerW, ty + 36, 1, rgb(0x526174));
+    for (int i = 0; i <= 20; ++i) {
+      const float x = rulerX + rulerW * static_cast<float>(i) / 20.0f;
+      line(x, ty + 29, x, ty + (i % 5 == 0 ? 48 : 42),
+           1, rgb(i % 5 == 0 ? 0x9BAABD : 0x5B6A7B));
+    }
+    line(rulerX + rulerW * 0.12f, ty + 20,
+         rulerX + rulerW * 0.12f, ty + 60, 2, rgb(0x75B7FF));
+    text("KEYFRAMES   •   CHANNELS   •   PLAYBACK", rulerX, ty + 68, 8, rgb(0x78889B));
+  }
+
+  bool containsIcon(const std::string &name) const
+  {
+    return icons_.find(name) != icons_.end();
+  }
+
+ private:
+  bool ready_ = false;
+  GLuint program_ = 0, vao_ = 0, vbo_ = 0, fontTexture_ = 0;
+  GLint viewportLoc_ = -1, modeLoc_ = -1, textureLoc_ = -1;
+  float width_ = 0, height_ = 0, density_ = 1;
+  std::unordered_map<std::string, GLuint> icons_;
+  stbtt_bakedchar glyphs_[96]{};
+  static constexpr int kFontAtlas = 512;
+
+  GLuint compile(GLenum type, const char *source)
+  {
+    GLuint shader = glCreateShader(type);
+    glShaderSource(shader, 1, &source, nullptr);
+    glCompileShader(shader);
+    GLint ok = 0;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+      char log[1024]{};
+      glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
+      LOGE("Shader compile failed: %s", log);
+      glDeleteShader(shader);
+      return 0;
+    }
+    return shader;
+  }
+
+  bool createProgram()
+  {
+    const char *vs = R"(#version 300 es
+      precision highp float;
+      layout(location=0) in vec2 aPosition;
+      layout(location=1) in vec2 aUV;
+      layout(location=2) in vec4 aColor;
+      uniform vec2 uViewport;
+      out vec2 vUV;
+      out vec4 vColor;
+      void main() {
+        vec2 p = vec2((aPosition.x / uViewport.x) * 2.0 - 1.0,
+                      1.0 - (aPosition.y / uViewport.y) * 2.0);
+        gl_Position = vec4(p, 0.0, 1.0);
+        vUV = aUV;
+        vColor = aColor;
+      })";
+    const char *fs = R"(#version 300 es
+      precision mediump float;
+      in vec2 vUV;
+      in vec4 vColor;
+      uniform sampler2D uTexture;
+      uniform int uMode;
+      out vec4 fragColor;
+      void main() {
+        if (uMode == 0) fragColor = vColor;
+        else if (uMode == 1) fragColor = texture(uTexture, vUV) * vColor;
+        else fragColor = vec4(vColor.rgb, vColor.a * texture(uTexture, vUV).r);
+      })";
+    GLuint vertex = compile(GL_VERTEX_SHADER, vs);
+    GLuint fragment = compile(GL_FRAGMENT_SHADER, fs);
+    if (!vertex || !fragment) return false;
+    program_ = glCreateProgram();
+    glAttachShader(program_, vertex);
+    glAttachShader(program_, fragment);
+    glLinkProgram(program_);
+    glDeleteShader(vertex);
+    glDeleteShader(fragment);
+    GLint linked = 0;
+    glGetProgramiv(program_, GL_LINK_STATUS, &linked);
+    if (!linked) {
+      char log[1024]{};
+      glGetProgramInfoLog(program_, sizeof(log), nullptr, log);
+      LOGE("Program link failed: %s", log);
+      return false;
+    }
+    viewportLoc_ = glGetUniformLocation(program_, "uViewport");
+    modeLoc_ = glGetUniformLocation(program_, "uMode");
+    textureLoc_ = glGetUniformLocation(program_, "uTexture");
+    return true;
+  }
+
+  void upload(const std::vector<Vertex> &vertices, GLuint texture, int mode)
+  {
+    if (vertices.empty()) return;
+    glUseProgram(program_);
+    glUniform2f(viewportLoc_, width_, height_);
+    glUniform1i(modeLoc_, mode);
+    glUniform1i(textureLoc_, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glBindVertexArray(vao_);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
+    glBufferData(GL_ARRAY_BUFFER,
+                 static_cast<GLsizeiptr>(vertices.size() * sizeof(Vertex)),
+                 vertices.data(), GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size()));
+    glBindVertexArray(0);
+  }
+
+  std::vector<Vertex> quad(float x0, float y0, float x1, float y1,
+                           float u0, float v0, float u1, float v1, Color color)
+  {
+    const Vertex a{x0, y0, u0, v0, color};
+    const Vertex b{x1, y0, u1, v0, color};
+    const Vertex c{x1, y1, u1, v1, color};
+    const Vertex d{x0, y1, u0, v1, color};
+    return {a, b, c, a, c, d};
+  }
+
+  void rect(float x, float y, float w, float h, Color color)
+  {
+    upload(quad(x, y, x + w, y + h, 0, 0, 0, 0, color), 0, 0);
+  }
+
+  void line(float x0, float y0, float x1, float y1, float thickness, Color color)
+  {
+    const float dx = x1 - x0, dy = y1 - y0;
+    const float length = std::max(0.001f, std::sqrt(dx * dx + dy * dy));
+    const float nx = -dy / length * thickness * 0.5f;
+    const float ny = dx / length * thickness * 0.5f;
+    const Vertex a{x0 + nx, y0 + ny, 0, 0, color};
+    const Vertex b{x1 + nx, y1 + ny, 0, 0, color};
+    const Vertex c{x1 - nx, y1 - ny, 0, 0, color};
+    const Vertex d{x0 - nx, y0 - ny, 0, 0, color};
+    upload({a, b, c, a, c, d}, 0, 0);
+  }
+
+  void icon(const std::string &name, float x, float y, float size, Color tint)
+  {
+    const auto it = icons_.find(name);
+    if (it == icons_.end()) return;
+    upload(quad(x, y, x + size, y + size, 0, 0, 1, 1, tint), it->second, 1);
+  }
+
+  void text(const std::string &value, float x, float y, float size, Color color)
+  {
+    if (!fontTexture_) return;
+    const float scale = size / 22.0f;
+    float penX = x, penY = y;
+    std::vector<Vertex> vertices;
+    vertices.reserve(value.size() * 6);
+    for (unsigned char ch : value) {
+      if (ch < 32 || ch > 127) ch = '?';
+      stbtt_aligned_quad q{};
+      stbtt_GetBakedQuad(glyphs_, kFontAtlas, kFontAtlas, ch - 32, &penX, &penY, &q, 1);
+      const Vertex a{q.x0 * scale + x * (1.0f - scale),
+                     q.y0 * scale + y * (1.0f - scale), q.s0, q.t0, color};
+      const Vertex b{q.x1 * scale + x * (1.0f - scale),
+                     q.y0 * scale + y * (1.0f - scale), q.s1, q.t0, color};
+      const Vertex c{q.x1 * scale + x * (1.0f - scale),
+                     q.y1 * scale + y * (1.0f - scale), q.s1, q.t1, color};
+      const Vertex d{q.x0 * scale + x * (1.0f - scale),
+                     q.y1 * scale + y * (1.0f - scale), q.s0, q.t1, color};
+      vertices.insert(vertices.end(), {a, b, c, a, c, d});
+    }
+    upload(vertices, fontTexture_, 2);
+  }
+
+  void drawCube(float cx, float cy, float size, float yaw, float pitch)
+  {
+    const std::array<std::array<float, 3>, 8> p = {{
+        {{-1,-1,-1}}, {{1,-1,-1}}, {{1,1,-1}}, {{-1,1,-1}},
+        {{-1,-1,1}}, {{1,-1,1}}, {{1,1,1}}, {{-1,1,1}}
+    }};
+    const int edges[12][2] = {
+        {0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},
+        {0,4},{1,5},{2,6},{3,7}
+    };
+    std::array<std::array<float, 2>, 8> projected{};
+    const float sy = std::sin(yaw), cyaw = std::cos(yaw);
+    const float sp = std::sin(pitch), cp = std::cos(pitch);
+    for (int i = 0; i < 8; ++i) {
+      const float rx = p[i][0] * cyaw - p[i][2] * sy;
+      const float rz = p[i][0] * sy + p[i][2] * cyaw;
+      const float ry = p[i][1] * cp - rz * sp;
+      const float rz2 = p[i][1] * sp + rz * cp;
+      projected[i] = {cx + (rx - rz2 * 0.35f) * size,
+                      cy - (ry + rz2 * 0.18f) * size};
+    }
+    for (const auto &edge : edges) {
+      const auto &a = projected[edge[0]];
+      const auto &b = projected[edge[1]];
+      line(a[0], a[1], b[0], b[1], 2.0f, rgb(0xA9CFFF));
+    }
+    line(cx - size * 1.45f, cy, cx + size * 1.45f, cy, 1.3f, rgb(0xBD7474));
+    line(cx, cy - size * 1.45f, cx, cy + size * 1.45f, 1.3f, rgb(0x6DAA86));
+  }
+
+  void loadFont()
+  {
+    const char *paths[] = {
+        "/system/fonts/Roboto-Regular.ttf",
+        "/system/fonts/RobotoStatic-Regular.ttf",
+        "/system/fonts/DroidSans.ttf"
+    };
+    std::vector<unsigned char> data;
+    for (const char *path : paths) {
+      FILE *file = std::fopen(path, "rb");
+      if (!file) continue;
+      std::fseek(file, 0, SEEK_END);
+      const long length = std::ftell(file);
+      std::rewind(file);
+      if (length > 0) {
+        data.resize(static_cast<size_t>(length));
+        std::fread(data.data(), 1, data.size(), file);
+      }
+      std::fclose(file);
+      if (!data.empty()) break;
+    }
+    if (data.empty()) {
+      LOGE("No system font found; icon-only fallback enabled");
+      return;
+    }
+    std::vector<unsigned char> bitmap(kFontAtlas * kFontAtlas, 0);
+    const int result = stbtt_BakeFontBitmap(data.data(), 0, 22.0f, bitmap.data(),
+                                            kFontAtlas, kFontAtlas, 32, 96, glyphs_);
+    if (result <= 0) {
+      LOGE("Failed to bake system font atlas");
+      return;
+    }
+    glGenTextures(1, &fontTexture_);
+    glBindTexture(GL_TEXTURE_2D, fontTexture_);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, kFontAtlas, kFontAtlas, 0,
+                 GL_RED, GL_UNSIGNED_BYTE, bitmap.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  }
+
+  void loadIcons(AAssetManager *assets)
+  {
+    if (!assets) return;
+    const char *names[] = {
+        "box", "move-3d", "rotate-3d", "scaling", "hand", "undo-2", "redo-2",
+        "layers-2", "play", "pause", "pencil", "settings-2", "camera",
+        "grid-3x3", "folder-open", "save", "plus", "minus", "maximize-2",
+        "eye", "eye-off", "sliders-horizontal", "brush", "eraser", "scissors",
+        "spline", "sun", "video", "image"
+    };
+    NSVGrasterizer *rasterizer = nsvgCreateRasterizer();
+    if (!rasterizer) return;
+    for (const char *name : names) {
+      const std::string path = std::string("lucide/") + name + ".svg";
+      AAsset *asset = AAssetManager_open(assets, path.c_str(), AASSET_MODE_BUFFER);
+      if (!asset) continue;
+      const off_t length = AAsset_getLength(asset);
+      std::string svg(static_cast<size_t>(length), '\0');
+      AAsset_read(asset, svg.data(), static_cast<size_t>(length));
+      AAsset_close(asset);
+      size_t pos = 0;
+      while ((pos = svg.find("currentColor", pos)) != std::string::npos) {
+        svg.replace(pos, 12, "#FFFFFF");
+        pos += 7;
+      }
+      NSVGimage *image = nsvgParse(svg.data(), "px", 96.0f);
+      if (!image) continue;
+      constexpr int iconSize = 48;
+      std::vector<unsigned char> pixels(iconSize * iconSize * 4, 0);
+      nsvgRasterize(rasterizer, image, 0, 0, 2.0f, pixels.data(),
+                    iconSize, iconSize, iconSize * 4);
+      GLuint texture = 0;
+      glGenTextures(1, &texture);
+      glBindTexture(GL_TEXTURE_2D, texture);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, iconSize, iconSize, 0,
+                   GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      icons_[name] = texture;
+      nsvgDelete(image);
+    }
+    nsvgDeleteRasterizer(rasterizer);
+    LOGI("Loaded %zu Lucide SVG icons", icons_.size());
+  }
+};
+
+struct EditorState {
+  autocraft::Engine engine;
+  int activeTool = 0;
+  int cubeCounter = 0;
+  bool playing = false;
+  bool dragging = false;
+  float lastX = 0, lastY = 0;
+  float cameraYaw = 0.65f, cameraPitch = 0.35f;
+  std::string status = "READY";
+  void addCube()
+  {
+    autocraft::ObjectId id = 0;
+    const std::string name = "Cube " + std::to_string(++cubeCounter);
+    const autocraft::Status result =
+        engine.create_primitive(autocraft::PrimitiveKind::Cube, 1.0f, name, &id);
+    status = result.ok() ? "CREATED " + name : result.message();
+  }
+  void undo()
+  {
+    const auto result = engine.undo();
+    status = result.ok() ? "UNDO" : result.message();
+  }
+  void redo()
+  {
+    const auto result = engine.redo();
+    status = result.ok() ? "REDO" : result.message();
+  }
+};
+
+struct NativeApp {
+  android_app *app = nullptr;
+  EditorState state;
+  NativeUiRenderer ui;
+  EGLDisplay display = EGL_NO_DISPLAY;
+  EGLSurface surface = EGL_NO_SURFACE;
+  EGLContext context = EGL_NO_CONTEXT;
+  float density = 1.0f;
+
+  bool createSurface()
+  {
+    if (!app->window) return false;
+    display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if (display == EGL_NO_DISPLAY || !eglInitialize(display, nullptr, nullptr)) {
+      LOGE("EGL display initialization failed");
+      return false;
+    }
+    const EGLint configAttributes[] = {
+        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR,
+        EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
+        EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 16, EGL_NONE
+    };
+    EGLConfig config = nullptr;
+    EGLint count = 0;
+    if (!eglChooseConfig(display, configAttributes, &config, 1, &count) || count == 0) {
+      LOGE("No compatible EGLConfig");
+      return false;
+    }
+    EGLint format = 0;
+    eglGetConfigAttrib(display, config, EGL_NATIVE_VISUAL_ID, &format);
+    ANativeWindow_setBuffersGeometry(app->window, 0, 0, format);
+    surface = eglCreateWindowSurface(display, config, app->window, nullptr);
+    const EGLint contextAttributes[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+    context = eglCreateContext(display, config, EGL_NO_CONTEXT, contextAttributes);
+    if (surface == EGL_NO_SURFACE || context == EGL_NO_CONTEXT ||
+        !eglMakeCurrent(display, surface, surface, context)) {
+      LOGE("EGL surface/context creation failed");
+      destroySurface();
+      return false;
+    }
+    eglSwapInterval(display, 1);
+    const int densityDpi = AConfiguration_getDensity(app->config);
+    density = densityDpi > 0 ? static_cast<float>(densityDpi) / 160.0f : 1.0f;
+    if (!ui.initialize(app->activity->assetManager)) {
+      LOGE("Native UI renderer initialization failed");
+      return false;
+    }
+    return true;
+  }
+
+  void destroySurface()
+  {
+    if (display != EGL_NO_DISPLAY) {
+      eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+      if (surface != EGL_NO_SURFACE) eglDestroySurface(display, surface);
+      if (context != EGL_NO_CONTEXT) eglDestroyContext(display, context);
+      eglTerminate(display);
+    }
+    display = EGL_NO_DISPLAY;
+    surface = EGL_NO_SURFACE;
+    context = EGL_NO_CONTEXT;
+  }
+
+  void render()
+  {
+    if (display == EGL_NO_DISPLAY || surface == EGL_NO_SURFACE ||
+        context == EGL_NO_CONTEXT) return;
+    if (!eglMakeCurrent(display, surface, surface, context)) return;
+    const float width = static_cast<float>(ANativeWindow_getWidth(app->window));
+    const float height = static_cast<float>(ANativeWindow_getHeight(app->window));
+    ui.render(width, height, density, static_cast<int>(state.engine.object_count()),
+              state.activeTool, state.playing, state.cameraYaw, state.cameraPitch,
+              state.status);
+    if (!eglSwapBuffers(display, surface)) {
+      const EGLint error = eglGetError();
+      if (error == EGL_CONTEXT_LOST) {
+        destroySurface();
+      }
+    }
+  }
+
+  void tap(float x, float y)
+  {
+    const float width = static_cast<float>(ANativeWindow_getWidth(app->window)) / density;
+    const float height = static_cast<float>(ANativeWindow_getHeight(app->window)) / density;
+    if (y < 54.0f) {
+      if (x > width - 58.0f) state.addCube();
+      else if (x > width - 99.0f) state.redo();
+      else if (x > width - 140.0f) state.undo();
+      else if (x > width - 181.0f) state.status = "SAVE: PROJECT STORE PENDING";
+      else if (x > width - 222.0f) state.status = "OPEN: PROJECT STORE PENDING";
+      return;
+    }
+    if (x < 58.0f && y < height - 104.0f) {
+      state.activeTool = std::clamp(static_cast<int>((y - 64.0f) / 47.0f), 0, 7);
+      static const char *names[] = {"MOVE", "ROTATE", "SCALE", "NAVIGATE",
+                                    "DRAW", "SCULPT", "ERASE", "LAYERS"};
+      state.status = names[state.activeTool];
+      return;
+    }
+    if (y > height - 104.0f && x < 48.0f) {
+      state.playing = !state.playing;
+      state.status = state.playing ? "PLAYING" : "PAUSED";
+      return;
+    }
+    state.status = "VIEWPORT SELECT";
+  }
+};
+
+static void onAppCommand(android_app *app, int32_t command)
+{
+  auto *native = static_cast<NativeApp *>(app->userData);
+  if (!native) return;
+  switch (command) {
+    case APP_CMD_INIT_WINDOW:
+      native->createSurface();
+      break;
+    case APP_CMD_TERM_WINDOW:
+      native->ui.shutdown();
+      native->destroySurface();
+      break;
+    case APP_CMD_WINDOW_RESIZED:
+    case APP_CMD_CONTENT_RECT_CHANGED:
+      break;
+    default:
+      break;
+  }
+}
+
+static int32_t onInputEvent(android_app *app, AInputEvent *event)
+{
+  auto *native = static_cast<NativeApp *>(app->userData);
+  if (!native || !event) return 0;
+  if (AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION) return 0;
+  const int action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
+  const float x = AMotionEvent_getX(event, 0) / native->density;
+  const float y = AMotionEvent_getY(event, 0) / native->density;
+  if (action == AMOTION_EVENT_ACTION_DOWN) {
+    native->state.lastX = x;
+    native->state.lastY = y;
+    native->state.dragging = true;
+    return 1;
+  }
+  if (action == AMOTION_EVENT_ACTION_MOVE && native->state.dragging) {
+    const float dx = x - native->state.lastX;
+    const float dy = y - native->state.lastY;
+    if (native->state.lastX > 58.0f && native->state.lastY > 54.0f) {
+      native->state.cameraYaw += dx * 0.008f;
+      native->state.cameraPitch = std::clamp(native->state.cameraPitch + dy * 0.006f,
+                                             -1.25f, 1.25f);
+    }
+    native->state.lastX = x;
+    native->state.lastY = y;
+    return 1;
+  }
+  if (action == AMOTION_EVENT_ACTION_UP) {
+    if (native->state.dragging) {
+      const float dx = x - native->state.lastX;
+      const float dy = y - native->state.lastY;
+      if (std::abs(dx) + std::abs(dy) < 12.0f) native->tap(x, y);
+    }
+    native->state.dragging = false;
+    return 1;
+  }
+  if (action == AMOTION_EVENT_ACTION_CANCEL) {
+    native->state.dragging = false;
+    return 1;
+  }
+  return 0;
+}
+
+}  // namespace autocraft_mobile
+
+void android_main(android_app *app)
+{
+  using namespace autocraft_mobile;
+  app_dummy();
+  NativeApp native;
+  native.app = app;
+  app->userData = &native;
+  app->onAppCmd = onAppCommand;
+  app->onInputEvent = onInputEvent;
+
+  while (!app->destroyRequested) {
+    android_poll_source *source = nullptr;
+    int events = 0;
+    const int timeout = native.surface == EGL_NO_SURFACE ? -1 : 0;
+    const int result = ALooper_pollOnce(timeout, nullptr, &events,
+                                        reinterpret_cast<void **>(&source));
+    if (result >= 0 && source) source->process(app, source);
+    if (app->destroyRequested) break;
+    if (native.surface != EGL_NO_SURFACE) native.render();
+  }
+
+  native.ui.shutdown();
+  native.destroySurface();
+}
