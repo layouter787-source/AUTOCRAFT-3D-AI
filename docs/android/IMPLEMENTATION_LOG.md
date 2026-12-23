@@ -41,3 +41,26 @@ This log separates source changes from successful builds and device validation. 
 3. Add project persistence and GLB import/export with round-trip tests.
 4. Integrate the first Blender source dependency closure behind the C++ command API.
 5. Continue Blender subsystem work in the order recorded in the porting matrix.
+
+
+## 2026-12-23 — Native selection and transform gesture milestone
+
+### Implemented
+- Added CPU screen-space picking from the transformed scene mesh bounds, using the same orbit-camera projection as the wireframe viewport.
+- Added selected-object state and a distinct selected-mesh highlight.
+- Added a compact XYZ axis indicator at the selected object's origin.
+- Wired the tablet inspector to the actual selected object name, location, Euler rotation and scale.
+- Implemented touch-drag Move in the XY plane, Rotate around X/Z, and uniform Scale.
+- Preview transforms are applied to the render snapshot while dragging, then committed to the engine once on pointer release. This keeps one user gesture to one undo step.
+- The navigation tool remains separate and is the only tool that orbits the camera.
+- Newly created cubes become the active selection; selection is cleared when its object is removed.
+
+### Current limits
+- Picking uses projected object bounds, not exact triangle/depth-buffer picking; overlapping meshes can select the wrong object.
+- The transform gizmo is a visual axis indicator, not draggable per-axis handles.
+- Move currently operates on the world XY plane; rotation uses X/Z and scale is uniform.
+- Drawing, sculpting, erasing, layer editing, animation playback, saving and opening are not implemented by this milestone.
+- The viewport is still wireframe-only and has not been tested on a physical Android device.
+
+### Validation
+- An Android ARM64 debug build was triggered for commit `e9ba935bc8a5af88513c5ce29e80c62bd54456ce`; its result is tracked separately from source edits.
