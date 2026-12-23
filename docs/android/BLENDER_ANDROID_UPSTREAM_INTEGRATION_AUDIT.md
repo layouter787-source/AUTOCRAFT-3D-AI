@@ -51,3 +51,9 @@ Do not describe AUTOCRAFT as a Blender port until the APK links to the pinned Bl
 - [Blender Android WIP PR #164188](https://projects.blender.org/blender/blender/pulls/164188)
 - [Blender Android tracking issue #164191](https://projects.blender.org/blender/blender/issues/164191)
 - [Blender Developers Blog — Blender on Tablet](https://code.blender.org/2026/11/tablet-path-to-release/)
+
+## CI validation failure and correction (2026-12-23)
+
+The first isolated-worktree validation run did not reach the required-file checks. Git LFS attempted to smudge the upstream asset `assets/brushes/essentials_brushes-curve_sculpt.blend`, but the pinned mirror object returned HTTP 404. This is an unavailable optional LFS payload, not a missing Android source file and not evidence that the Android build itself failed.
+
+The worktree checkout now sets `GIT_LFS_SKIP_SMUDGE=1`. This is appropriate for this validation job because it checks tracked source/configuration paths and the Android dependency declaration, not Blender's binary brush assets. A real Blender build/package job must separately provision all required runtime assets and must fail if required payloads are unavailable.
