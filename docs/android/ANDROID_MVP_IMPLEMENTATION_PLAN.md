@@ -57,6 +57,7 @@ For each module, pin the Blender revision and record CMake dependency closure, g
 
 ## Milestone 3 — Core modeling and sculpting
 
+- [x] Add cube, plane, UV sphere, cylinder and cone primitives with generated triangle meshes.
 - [ ] Vertex/edge/face selection and editing.
 - [ ] Extrude, inset, bevel, loop cut, knife, bridge, merge, dissolve and normals.
 - [ ] Curves, surfaces, text and non-destructive modifiers.
