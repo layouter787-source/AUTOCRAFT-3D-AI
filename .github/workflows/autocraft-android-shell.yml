@@ -4,12 +4,14 @@ on:
   push:
     branches:
       - integration/android-blender-native
+      - integration/android-blender-native-ghost
     paths:
       - 'android/**'
       - '.github/workflows/autocraft-android-shell.yml'
   pull_request:
     branches:
       - integration/android-blender-native
+      - integration/android-blender-native-ghost
     paths:
       - 'android/**'
       - '.github/workflows/autocraft-android-shell.yml'
