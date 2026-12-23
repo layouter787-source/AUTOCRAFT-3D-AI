@@ -30,8 +30,7 @@ jobs:
 
       - name: Validate and apply pinned upstream Android changes
         run: |
-          chmod +x tools/android/apply_upstream_android_patch.sh
-          tools/android/apply_upstream_android_patch.sh
+          bash tools/android/apply_upstream_android_patch.sh
 
       - name: Verify Android platform build files
         run: |
