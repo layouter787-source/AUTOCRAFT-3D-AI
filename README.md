@@ -1,10 +1,10 @@
 # AUTOCRAFT 3D AI
 
-**Editor 3D para Android com modelagem, escultura, materiais, animação e agentes de IA.**
+**Estúdio criativo nativo para Android: 3D profissional, animação 2D e pipeline audiovisual, com ferramentas baseadas no Blender.**
 
-AUTOCRAFT 3D AI é um projecto Android que pretende aproveitar componentes reais do código-fonte do Blender para evitar reimplementar do zero um motor de modelagem. A experiência de utilização será concebida para telemóveis e tablets; o núcleo 3D será adaptado de forma incremental e validada em dispositivos Android.
+AUTOCRAFT 3D AI usa C++ nativo para a aplicação, interface, ferramentas e motor. O objectivo é portar progressivamente toda a abrangência criativa do Blender, incluindo Grease Pencil 2D, modelagem, escultura, rigging, materiais, nós, render, composição, vídeo, VFX e simulação. A interface é desenhada para toque, stylus, teclado, rato, telemóveis e tablets.
 
-> **Estado actual:** fase de auditoria e fundação de portabilidade. Este repositório contém o código-fonte Blender upstream. A branch `autocraft/android-porting-foundation` contém a estratégia inicial e os guias de implementação. Ainda não existe APK Android funcional nem está provada a compilação do núcleo Blender em Android.
+> **Estado actual:** branch activa `feature/android-full-blender-suite`. A camada Kotlin/Compose foi removida; existe agora uma base C++ NativeActivity, CMake/NDK, UI EGL/OpenGL ES 3, motor C++ independente e ícones Lucide SVG. O projecto ainda não foi compilado/testado num dispositivo nesta sessão e o núcleo Blender ainda não foi integrado.
 
 ## Índice
 
@@ -86,19 +86,17 @@ A arquitectura combina a decisão de reutilizar o código Blender com a arquitec
 
 ```text
 AUTOCRAFT Android
-├── app/                         Kotlin + Jetpack Compose
-│   ├── Workspace / Navigation
-│   ├── Project Services
-│   ├── Viewport Host
-│   ├── Tool Panels / Outliner
-│   └── AI Client
+├── android/app/                  C++ NativeActivity + NDK
+│   ├── Native UI / workspace
+│   ├── Viewport / input
+│   ├── Project and asset services
+│   └── Tool panels / outliner / AI
 │
-├── android/native/               Android NDK + C++
-│   ├── JNI Bridge
-│   ├── Scene Adapter
-│   ├── Command API
-│   ├── Renderer Adapter
-│   └── Android Platform Adapters
+├── android/app/src/main/cpp/     C++17 + CMake
+│   ├── NativeActivity event loop
+│   ├── Renderer / UI adapter
+│   ├── Command API / scene adapter
+│   └── Android platform adapters
 │
 ├── Blender source (upstream)     Código original preservado
 │   ├── blenkernel
@@ -116,10 +114,10 @@ AUTOCRAFT Android
 
 | Camada | Tecnologia | Estado |
 |---|---|---|
-| Aplicação Android | Kotlin | Planeada |
-| Interface | Jetpack Compose | Planeada |
+| Aplicação Android | C++ NativeActivity + Android NDK | Protótipo nativo |
+| Interface | UI C++ nativa + EGL/OpenGL ES 3 | Protótipo nativo |
 | Código nativo | C/C++ via Android NDK | Planeada |
-| Integração | JNI | Planeada |
+| Integração | NDK; JNI em adaptadores C++ quando necessário | Planeada |
 | Build Android | Gradle + CMake | Planeada |
 | Viewport | Protótipo de Filament conforme especificação; validar compatibilidade com o core Blender | Por validar |
 | Projectos | Room/SQLite + asset store binário | Planeada |
@@ -130,7 +128,7 @@ AUTOCRAFT Android
 
 ### Fronteira nativa
 
-A UI comunica com o core através de uma API JNI pequena, estável e versionada. Não expor estruturas internas do Blender directamente à UI.
+A interface C++ comunica directamente com o core por uma API de comandos tipada e versionada. JNI fica reservado a chamadas pontuais ao Android framework, quando não existir API NDK equivalente. Não expor estruturas internas do Blender directamente à interface.
 
 Operações propostas:
 - inicializar e terminar uma sessão de cena;
@@ -325,7 +323,7 @@ Para a IA:
 
 ## Estado e contribuição
 
-O trabalho activo está na branch `autocraft/android-porting-foundation`. A branch `main` mantém-se sem alterações desta fundação.
+O trabalho activo está na branch `feature/android-full-blender-suite`. A branch `main` mantém-se sem alterações deste trabalho.
 
 Contribuições devem ser pequenas, testáveis e acompanhadas por documentação. O objectivo é construir uma aplicação Android real aproveitando o máximo de engenharia já existente no Blender — sem confundir o código upstream com funcionalidades Android já implementadas.
 
@@ -413,18 +411,18 @@ Regras:
 - Paisagem para edição/modelagem; retrato simplificado para gestão de projectos, importação e comandos rápidos.
 
 Stack Android de referência:
-- Kotlin e Jetpack Compose.
-- SurfaceView/TextureView integrada com Filament.
-- C++ via Android NDK e JNI.
-- CMake + Gradle.
-- Room/SQLite para metadados e ficheiros binários para assets.
-- WorkManager/serviço apropriado para tarefas persistentes.
-- Ktor ou Retrofit/OkHttp para APIs, uploads, streaming e downloads.
+- C++ NativeActivity, Android NDK e native_app_glue.
+- UI, ferramentas e estado em C++ nativo; sem Kotlin/Compose.
+- EGL/OpenGL ES 3 no protótipo; Vulkan/Filament apenas após benchmarks comparativos.
+- CMake + Gradle Groovy DSL.
+- Persistência SQLite/asset store via adaptadores C++.
+- Pools de threads C++ com cancelamento, progresso e recuperação de lifecycle.
+- Rede/streaming através de adaptadores C++ e APIs Android nativas.
 
 ## 4. Arquitectura lógica e execução
 
 ### 4.1 Camada Android local
-Presentation (Compose, navegação e painéis), Workspace State (selecção, ferramentas e viewport), Project Services (save/import/export/autosave), AI Client (streaming, aprovações e estado de tarefas), Native Bridge (JNI) e 3D Core C++.
+Native UI (C++), Workspace State (selecção, ferramentas e viewport), Project Services (save/import/export/autosave), AI Client nativo, adaptadores Android e 3D Core C++.
 
 ### 4.2 Core 3D
 Scene Graph, Geometry/Mesh, Modifiers, Materials/UV, Animation/Rigging, Validation e Renderer Adapter (Filament).
@@ -671,7 +669,7 @@ Cada reconstrução deve gerar relatório: identidade provável, fontes, dimens�
 
 | Fase | Entregáveis | Critério de saída |
 |---|---|---|
-| 0 — Viabilidade | Protótipo Compose + Filament + NDK; carregar GLB | Viewport estável e import/export básico |
+| 0 — Base nativa | NativeActivity C++ + EGL/GLES3 + core C++; construir APK | App ARM64 inicia e renderiza o workspace |
 | 1 — Core 3D | Scene graph, mesh, transforms, selecção, undo | Criar/editar malha sem IA |
 | 2 — Editor | Extrude, bevel, inset, modifiers, materiais | Fluxo simples de modelagem completo |
 | 3 — Tool Bridge | Tools tipadas, schema, auditoria, checkpoints | Agente cria/edita objectos e verifica resultados |
@@ -710,9 +708,9 @@ Os itens abaixo foram identificados no PDF como referências para avaliação, n
 - Car generation and modeling — maturidade e âmbito por confirmar.
 
 ### Documentação e tecnologias oficiais mencionadas
-- Android Jetpack Compose.
-- Android NDK e NDK + CMake.
-- Filament: introdução, PBR e exemplos Android.
+- Android NDK / NativeActivity / CMake.
+- EGL, OpenGL ES 3 e Vulkan para Android.
+- Filament: benchmark opcional antes de fechar o renderer.
 - Blender Python API e visão geral da API.
 - Especificação MCP.
 - Playwright MCP.
@@ -724,7 +722,7 @@ As tecnologias e os repositórios evoluem. A lista é um catálogo de pesquisa d
 
 ## 15. Decisão de arquitectura de produto (fonte v1.2)
 
-A linha-base recomendada pelo documento v1.2 é aplicação Android nativa Kotlin/Compose, core geométrico C++ acessível por JNI, renderer Filament, formato nativo de projecto e GLB para intercâmbio. IA através de runtime de agentes com ferramentas tipadas, skills, adaptadores MCP e serviços externos controlados.
+A recomendação Kotlin/Compose do documento v1.2 foi substituída pela decisão posterior do produto: aplicação e UI C++ nativas com NativeActivity/NDK, CMake e Gradle Groovy DSL, renderer Android escolhido por benchmarks, formato editável nativo e GLB para intercâmbio. IA através de runtime com ferramentas tipadas, skills e adaptadores MCP controlados.
 
 A reconstrução automóvel aceita qualquer quantidade de imagens, inclusive uma. O agente analisa material, pesquisa referências, cria Vehicle Design Specification, constrói assemblies e comunica o que está confirmado, inferido ou imaginado. O resultado é editável e acompanhado por relatório de qualidade.
 
@@ -734,8 +732,8 @@ A ordem crítica é provar primeiro motor, viewport, modelo de dados e Tool Brid
 
 ## Estado de implementação — actualizado
 
-**Implementado nesta branch:** documentação estratégica, auditoria preliminar, README consolidado e instruções para Claude Code.
+**Implementado nesta branch:** configuração Gradle Groovy sem Kotlin, NativeActivity C++ e NDK glue, CMake para o core C++, UI EGL/OpenGL ES 3, batching do desenho, atlas Lucide SVG com NanoSVG, fonte nativa via stb_truetype, especificação completa Blender/2D e matriz de portabilidade.
 
-**Ainda não implementado:** aplicação Android, Gradle/NDK/JNI, renderer integrado, núcleo Blender portado, project store, ferramentas, runtime de IA, image-to-3D e agente automóvel. Não existe APK validado nesta fase.
+**Ainda não validado:** build APK, execução em dispositivo ARM64, viewport real ligada a geometria do motor, integração de módulos Blender, project store completo, animação 2D/3D, render, vídeo, simulação e runtime IA.
 
 Esta distinção é obrigatória em todos os relatórios de progresso.
