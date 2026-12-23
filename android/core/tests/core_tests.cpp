@@ -10,6 +10,7 @@
 #include "autocraft/engine.hpp"
 #include "autocraft/limits.hpp"
 #include "autocraft/primitives.hpp"
+#include "autocraft/project_io.hpp"
 
 using namespace autocraft;
 
@@ -270,6 +271,70 @@ void test_concurrent_creation()
 }
 
 
+void test_project_roundtrip_and_scene_replacement()
+{
+  Engine source;
+  ObjectId cubeId = 0;
+  ObjectId planeId = 0;
+  CHECK(source.create_primitive(PrimitiveKind::Cube, 2.0f, "Saved Cube", &cubeId).ok());
+  CHECK(source.create_primitive(PrimitiveKind::Plane, 3.0f, "Saved Plane", &planeId).ok());
+  Transform transform;
+  transform.translation_m = {1.25f, -2.5f, 3.75f};
+  transform.rotation_euler_rad = {0.2f, 0.4f, 0.6f};
+  transform.scale = {1.5f, 0.75f, 2.0f};
+  CHECK(source.set_transform(cubeId, transform).ok());
+
+  std::vector<Object> scene;
+  CHECK(source.get_scene_objects(&scene).ok());
+  std::vector<std::uint8_t> bytes;
+  CHECK(serialize_project(scene, &bytes).ok());
+  CHECK(bytes.size() > 16);
+
+  std::vector<Object> decoded;
+  CHECK(deserialize_project(bytes, &decoded).ok());
+  CHECK(decoded.size() == 2);
+  CHECK(decoded[0].id == cubeId);
+  CHECK(decoded[0].name == "Saved Cube");
+  CHECK(decoded[0].mesh.positions_m.size() == 8);
+  CHECK(decoded[0].mesh.triangles.size() == 36);
+  CHECK(decoded[0].transform.translation_m.y == -2.5f);
+  CHECK(decoded[0].transform.rotation_euler_rad.z == 0.6f);
+  CHECK(decoded[0].transform.scale.y == 0.75f);
+  CHECK(decoded[1].id == planeId);
+  CHECK(decoded[1].mesh.positions_m.size() == 4);
+  CHECK(decoded[1].mesh.triangles.size() == 6);
+
+  std::vector<std::uint8_t> corrupted = bytes;
+  corrupted[0] ^= 0xff;
+  std::vector<Object> rejectedOutput;
+  CHECK_CODE(deserialize_project(corrupted, &rejectedOutput), ErrorCode::InvalidArgument);
+  CHECK(rejectedOutput.empty());
+
+  Engine restored;
+  ObjectId oldId = 0;
+  CHECK(restored.create_primitive(PrimitiveKind::Plane, 1.0f, "Temporary", &oldId).ok());
+  CHECK(restored.can_undo());
+  CHECK(restored.replace_scene(decoded).ok());
+  CHECK(restored.object_count() == 2);
+  CHECK(!restored.can_undo());
+  CHECK(!restored.can_redo());
+  CHECK_CODE(restored.undo(), ErrorCode::NothingToUndo);
+
+  ObjectInfo info;
+  CHECK(restored.get_object_info(cubeId, &info).ok());
+  CHECK(info.transform.translation_m.x == 1.25f);
+  CHECK(info.transform.scale.z == 2.0f);
+
+  ObjectId nextId = 0;
+  CHECK(restored.create_primitive(PrimitiveKind::Cube, 1.0f, "After Load", &nextId).ok());
+  CHECK(nextId > planeId);
+
+  std::vector<Object> invalid = decoded;
+  invalid.push_back(decoded.front());
+  CHECK_CODE(restored.replace_scene(invalid), ErrorCode::InvalidArgument);
+  CHECK(restored.object_count() == 3);
+}
+
 void test_scene_snapshot_tracks_geometry_and_history()
 {
   Engine engine;
@@ -323,6 +388,7 @@ int main()
   test_object_limit();
   test_concurrent_creation();
   test_scene_snapshot_tracks_geometry_and_history();
+  test_project_roundtrip_and_scene_replacement();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d check(s) failed\n", g_failures);
