@@ -2,62 +2,52 @@
 
 **Date:** 2026-12-23  
 **AUTOCRAFT branch:** `feature/android-full-blender-suite`  
-**Purpose:** choose a real Blender-engine integration path rather than expanding the standalone viewport prototype indefinitely.
+**Purpose:** integrate the real Blender engine, not just a standalone viewport prototype.
 
-## Finding
+## Current engine boundary
 
-The current APK is not Blender on Android. The Android CMake target under `android/app/src/main/cpp/CMakeLists.txt` builds `libmain.so`, NDK `native_app_glue` and the independent `android/core` library. It does not link Blender's BKE, BMesh, DNA, dependency graph, Draw/GPU, editors, animation or render libraries. The `android/core` scene objects, file format and command history are AUTOCRAFT-specific prototypes.
+The current experimental APK is not Blender on Android. Its NDK target builds `libmain.so`, `native_app_glue` and the independent `android/core` library. It does not link Blender BKE, BMesh, DNA, dependency graph, Draw/GPU, editors, animation or render libraries. Its scene objects and file format are AUTOCRAFT-specific prototypes.
 
-The 2026-12-23 viewport commit improves perspective projection and touch navigation only. It does not change this engine boundary. There is still no Blender-compatible material system, edit mesh, sculpt, Grease Pencil, node editor, Blender file compatibility, EEVEE or Cycles in the APK.
+The viewport work adds perspective projection, orbit, pan and zoom. It does not add Blender-compatible materials, mesh edit mode, sculpt, Grease Pencil, nodes, .blend compatibility, EEVEE or Cycles.
 
-## Upstream Blender Android work
+## Upstream Android source
 
-The upstream Blender repository has an `android` branch at commit `2ca6aa7b2800179e5e80ceff261168b274265e7a` (2026-11-30). Its Android platform work is associated with WIP/Draft PR #164188.
+- Upstream repository: `blender/blender`
+- Android branch pin: `2ca6aa7b2800179e5e80ceff261168b274265e7a`
+- Expected common merge base: `3e3deb17b645c2fdbf89059a3fdd286efa52fd24`
+- WIP/Draft PR: [#164188](https://projects.blender.org/blender/blender/pulls/164188)
+- Tracking issue: [#164191](https://projects.blender.org/blender/blender/issues/164191)
 
-The upstream work includes real Blender cross-compilation/build-system changes, Android-specific platform CMake files, dependency-builder changes, host code-generation tools, Android packaging/staging and a Blender shared-library entry point. It is the correct technical starting point for a real engine port.
+The upstream work contains Android CMake toolchain/build/staging, dependency changes, runtime packaging and a real Blender shared-library entry point. It is an initial platform port, not a finished mobile product. Its current launcher uses a Java SDL Activity, which conflicts with AUTOCRAFT's C++-only app requirement. A native C++/GHOST bootstrap remains a separate engineering task.
 
-Important upstream constraints:
-- The PR is marked WIP/Draft and describes initial Android platform support, not finished mobile product parity.
-- Its initial platform work deliberately separates tablet multi-touch and pen UX into additional work.
-- Its documented Android launcher currently uses an SDL/Java Activity to load the native Blender shared library and extract runtime assets. This conflicts with AUTOCRAFT's current no-Java application rule. The upstream discussion identifies a native Android GHOST backend as the longer-term direction; AUTOCRAFT must audit that boundary before adopting the launcher.
-- The dependency closure is substantial. It includes Android-specific prebuilt libraries and host-side code-generation tools; compiling only the top-level app with the small NDK wrapper does not build Blender.
+## Failure found in the first patch-validation attempt
 
-## Why a blind merge is unsafe
+The original script attempted to apply the entire upstream delta from the common merge base directly to AUTOCRAFT's divergent source tree. Git reported conflicts in core build/dependency files including `CMakeLists.txt`, `build_files/build_environment/CMakeLists.txt`, multiple dependency recipes, `GHOST_ContextVK.cc`, Blender versioning files and Vulkan shader compiler code. It also reported an upstream path absent from the current index. The command exited with status 1.
 
-The AUTOCRAFT feature branch and upstream Android branch have diverged substantially. The GitHub compare operation against the upstream Android commit reports 2,627 commits unique to the AUTOCRAFT branch and 227 unique to the upstream Android side, with a shared merge base. The upstream PR itself also reports conflicts against Blender main in several build/dependency files. A direct merge without rebasing and conflict review risks losing newer Blender source or applying Android-specific build logic to incompatible dependency revisions.
+This was not a whitespace-only failure and must not be hidden by ignoring the exit code or accepting partial application. A blind merge could combine incompatible Blender revisions.
 
-## Required integration strategy
+## Correction committed
 
-1. Pin both the Blender source revision and the Android platform patch set. Rebase/port the Android platform changes onto the newer Blender source instead of replacing the complete source tree.
-2. Port and validate the Android cross-compilation toolchain, dependency recipes, prebuilt dependency set and host-tools build before touching the AUTOCRAFT UI.
-3. Build the actual Blender native shared library and package the real Blender runtime/startup assets. The acceptance gate is that Blender opens a known `.blend` fixture and can save it again on ARM64 Android.
-4. Keep AUTOCRAFT's C++ mobile shell as the product UI only after a real Blender engine entry point is running. Preserve the C++-only requirement by auditing/implementing the native GHOST/NativeActivity route; do not silently introduce a Java/Kotlin app layer.
-5. Integrate mobile navigation and tools against Blender's actual scene, operators, dependency graph and data-blocks. No button is complete until it changes actual Blender data and passes automated round-trip tests.
-6. Bring up the product workspaces incrementally: 3D viewport and object/edit modes; materials and shader nodes; Grease Pencil 2D; animation/rigging; sculpt/UV; rendering/compositing; video/VFX; simulation; assets and interchange.
+The script `tools/android/apply_upstream_android_patch.sh` now fetches the pinned upstream commit and creates a temporary detached Git worktree at that exact revision. It verifies the required Android toolchain, Gradle staging, runtime entry-point files and ARM64 dependency submodule in the upstream tree. It then removes the temporary worktree.
 
-## Release gate
+The script **does not apply or merge the upstream patch into AUTOCRAFT's current Blender source**. This change removes the unsafe partial-merge behavior and makes the CI check accurately describe what it validates. The workflow was renamed to `Blender Android upstream source validation` to avoid claiming patch compatibility or a successful Blender build.
 
-Do not describe AUTOCRAFT as a Blender port until the APK is demonstrably linked to the pinned Blender build, opens and saves a Blender fixture, and the Android runtime test verifies the native engine. A successful build of the standalone `android/core` prototype is not evidence of Blender integration.
+## Next real integration work
 
-## Upstream references
+1. Establish a clean integration branch based on the pinned upstream Android commit (or a newer compatible Blender revision).
+2. Port AUTOCRAFT-specific Android C++ shell, UI, assets and input handling onto that base without overwriting Blender source.
+3. Build the Android dependency closure and host code-generation tools using the upstream Android toolchain.
+4. Build the actual Blender shared library for ARM64.
+5. Resolve the Java launcher conflict with a native C++/NativeActivity or native GHOST bootstrap.
+6. Package runtime/startup assets and verify opening and saving a known `.blend` fixture on Android.
+7. Only then integrate touch-first mobile workspaces against Blender's real data, operators and dependency graph.
 
-- Blender WIP PR #164188 — Android: Initial Platform Support: https://projects.blender.org/blender/blender/pulls/164188
-- Blender Android Platform Support tracking issue #164191: https://projects.blender.org/blender/blender/issues/164191
-- Blender Developers Blog — Blender on Tablet: Path to Release: https://code.blender.org/2026/11/tablet-path-to-release/
+## Acceptance gate
 
-## 2026-12-23 — Reproducible patch-compatibility validation
+Do not describe AUTOCRAFT as a Blender port until the APK links to the pinned Blender build, opens and saves a Blender fixture, and an Android runtime test verifies the native engine. A successful build of `android/core` alone is not evidence of Blender integration.
 
-A direct GitHub comparison between the upstream Android branch and its common merge base reports 227 upstream commits and 157 changed paths. This is the platform/dependency/runtime patch set; it is not safe to replace the current AUTOCRAFT Blender source with the older upstream branch wholesale.
+## References
 
-Added `tools/android/apply_upstream_android_patch.sh`, pinned to upstream commit `2ca6aa7b2800179e5e80ceff261168b274265e7a` and expected merge base `3e3deb17b645c2fdbf89059a3fdd286efa52fd24`. The script:
-- refuses a dirty checkout or an unexpected source ancestry;
-- fetches the exact upstream commit;
-- applies the complete upstream Android delta using Git's three-way patch application;
-- checks that the Android toolchain, Gradle staging, runtime entry point and Android dependency submodule are present;
-- leaves the result staged in the CI working tree only.
-
-Added `.github/workflows/blender-android-upstream.yml` to test whether the platform patch set applies cleanly to the current source. This is a patch-compatibility gate, **not** a successful Blender Android build.
-
-### Bootstrap constraint confirmed from upstream source
-
-The upstream Android package currently launches through `BlenderActivity.java`, which extends SDL's Java `SDLActivity`, extracts the portable runtime asset directory and then loads `libblender.so`. This is a real Blender engine path, but it does not meet AUTOCRAFT's C++-only Android application requirement. A native C++/NativeActivity or native GHOST/SDL bootstrap must be designed and validated separately; the Java bootstrap must not be silently copied into the final AUTOCRAFT application.
+- [Blender Android WIP PR #164188](https://projects.blender.org/blender/blender/pulls/164188)
+- [Blender Android tracking issue #164191](https://projects.blender.org/blender/blender/issues/164191)
+- [Blender Developers Blog — Blender on Tablet](https://code.blender.org/2026/11/tablet-path-to-release/)
