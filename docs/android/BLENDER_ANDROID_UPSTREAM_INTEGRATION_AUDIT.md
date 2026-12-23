@@ -44,3 +44,20 @@ Do not describe AUTOCRAFT as a Blender port until the APK is demonstrably linked
 - Blender WIP PR #164188 — Android: Initial Platform Support: https://projects.blender.org/blender/blender/pulls/164188
 - Blender Android Platform Support tracking issue #164191: https://projects.blender.org/blender/blender/issues/164191
 - Blender Developers Blog — Blender on Tablet: Path to Release: https://code.blender.org/2026/11/tablet-path-to-release/
+
+## 2026-12-23 — Reproducible patch-compatibility validation
+
+A direct GitHub comparison between the upstream Android branch and its common merge base reports 227 upstream commits and 157 changed paths. This is the platform/dependency/runtime patch set; it is not safe to replace the current AUTOCRAFT Blender source with the older upstream branch wholesale.
+
+Added `tools/android/apply_upstream_android_patch.sh`, pinned to upstream commit `2ca6aa7b2800179e5e80ceff261168b274265e7a` and expected merge base `3e3deb17b645c2fdbf89059a3fdd286efa52fd24`. The script:
+- refuses a dirty checkout or an unexpected source ancestry;
+- fetches the exact upstream commit;
+- applies the complete upstream Android delta using Git's three-way patch application;
+- checks that the Android toolchain, Gradle staging, runtime entry point and Android dependency submodule are present;
+- leaves the result staged in the CI working tree only.
+
+Added `.github/workflows/blender-android-upstream.yml` to test whether the platform patch set applies cleanly to the current source. This is a patch-compatibility gate, **not** a successful Blender Android build.
+
+### Bootstrap constraint confirmed from upstream source
+
+The upstream Android package currently launches through `BlenderActivity.java`, which extends SDL's Java `SDLActivity`, extracts the portable runtime asset directory and then loads `libblender.so`. This is a real Blender engine path, but it does not meet AUTOCRAFT's C++-only Android application requirement. A native C++/NativeActivity or native GHOST/SDL bootstrap must be designed and validated separately; the Java bootstrap must not be silently copied into the final AUTOCRAFT application.
