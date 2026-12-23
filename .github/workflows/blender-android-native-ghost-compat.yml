@@ -30,7 +30,7 @@ jobs:
       - name: Fetch native GHOST WIP branch
         run: |
           git remote add blender-native-ghost https://projects.blender.org/Lars-Lenz/blender.git
-          git fetch --depth=4 --no-tags blender-native-ghost refs/heads/android-ghost-native
+          git fetch --depth=3 --filter=blob:none --no-tags blender-native-ghost 423bf7142c3671d723f1e0a8853cbe67bbc87cfa
           git show -s --format='WIP branch head: %H%n%s' FETCH_HEAD
           git merge-base --is-ancestor 3a2cd422fd27331c90f891e489213bde8257dc50 FETCH_HEAD
           git merge-base --is-ancestor 423bf7142c3671d723f1e0a8853cbe67bbc87cfa FETCH_HEAD
