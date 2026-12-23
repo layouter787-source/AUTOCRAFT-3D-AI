@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - integration/android-blender-native
+      - integration/android-blender-native-ghost
     paths:
       - 'CMakeLists.txt'
       - 'GNUmakefile'
@@ -77,6 +78,12 @@ jobs:
           git lfs checkout release/datafiles/startup.blend
           test "$(stat -c %s release/datafiles/startup.blend)" -eq 121384
           echo "$STARTUP_BLEND_SHA256  release/datafiles/startup.blend" | sha256sum --check
+
+      - name: Set up JDK 17 for Android Gradle Plugin
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
 
       - name: Install Android SDK, NDK and CMake
         uses: android-actions/setup-android@v3
