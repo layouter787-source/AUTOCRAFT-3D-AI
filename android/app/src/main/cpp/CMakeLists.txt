@@ -12,7 +12,15 @@ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../../../core"
                  "${CMAKE_CURRENT_BINARY_DIR}/autocraft_core")
 
 # NativeActivity glue is provided by the selected NDK.
-set(NATIVE_APP_GLUE_DIR "${ANDROID_NDK}/sources/android/native_app_glue")
+if(DEFINED CMAKE_ANDROID_NDK AND NOT CMAKE_ANDROID_NDK STREQUAL "")
+    set(AUTOCRAFT_NDK_ROOT "${CMAKE_ANDROID_NDK}")
+elseif(DEFINED ANDROID_NDK AND NOT ANDROID_NDK STREQUAL "")
+    set(AUTOCRAFT_NDK_ROOT "${ANDROID_NDK}")
+else()
+    set(AUTOCRAFT_NDK_ROOT "$ENV{ANDROID_NDK}")
+endif()
+
+set(NATIVE_APP_GLUE_DIR "${AUTOCRAFT_NDK_ROOT}/sources/android/native_app_glue")
 if(NOT EXISTS "${NATIVE_APP_GLUE_DIR}/android_native_app_glue.c")
     message(FATAL_ERROR "Android NDK native_app_glue missing: ${NATIVE_APP_GLUE_DIR}")
 endif()
