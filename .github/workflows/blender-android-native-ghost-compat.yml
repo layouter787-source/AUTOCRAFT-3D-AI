@@ -1,0 +1,52 @@
+name: Blender Android native GHOST patch compatibility
+
+on:
+  push:
+    branches:
+      - integration/android-blender-native
+    paths:
+      - '.github/workflows/blender-android-native-ghost-compat.yml'
+      - 'CMakeLists.txt'
+      - 'intern/ghost/**'
+      - 'source/creator/**'
+      - 'release/android/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check native GHOST WIP patch against pinned Android source
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout pinned Blender source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+
+      - name: Fetch native GHOST WIP branch
+        run: |
+          git remote add blender-native-ghost https://projects.blender.org/Lars-Lenz/blender.git
+          git fetch --no-tags blender-native-ghost refs/heads/android-ghost-native
+          git show -s --format='WIP branch head: %H%n%s' FETCH_HEAD
+          git merge-base --is-ancestor 3a2cd422fd27331c90f891e489213bde8257dc50 FETCH_HEAD
+          git merge-base --is-ancestor 423bf7142c3671d723f1e0a8853cbe67bbc87cfa FETCH_HEAD
+
+      - name: Apply only the two native-backend commits to the pinned source
+        run: |
+          git -c user.name='AUTOCRAFT CI' -c user.email='ci@autocraft.invalid' \
+            cherry-pick --no-commit \
+            3a2cd422fd27331c90f891e489213bde8257dc50 \
+            423bf7142c3671d723f1e0a8853cbe67bbc87cfa
+          git diff --check
+          test -s intern/ghost/intern/GHOST_SystemAndroid.cc
+          test -s intern/ghost/intern/GHOST_WindowAndroid.cc
+          test -s intern/ghost/intern/GHOST_InputAndroid.cc
+          test -s build_files/cmake/platform/platform_android_game_activity.cmake
+          test -s release/android/app/src/native/java/org/blender/blender/BlenderActivity.java
+          grep -q 'WITH_GHOST_SDL' CMakeLists.txt
+          grep -q 'GHOST_kEventFourFingerTap' intern/ghost/GHOST_Types.hh
+          git diff --stat
