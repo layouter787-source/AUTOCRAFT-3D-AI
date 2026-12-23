@@ -83,3 +83,23 @@ This log separates source changes from successful builds and device validation. 
 
 ### Validation
 - Android ARM64 build and host test results for the project-storage commit are being checked separately.
+
+
+## 2026-12-23 — Depth-tested shaded mesh viewport
+
+### Implemented
+- Added a depth attribute to the native GLES vertex pipeline and enabled the EGL depth buffer for mesh rendering.
+- Added a separate mesh-surface batch and a depth-tested overlay batch clipped to the viewport.
+- The renderer now fills the scene's actual indexed triangles and computes per-face normals from transformed world-space geometry.
+- Added simple ambient-plus-diffuse directional lighting and distinct selected-object coloring.
+- Mesh edges and the selected XYZ indicator are depth-aware instead of drawing as unrestricted 2D overlays.
+- UI backgrounds, icons and text remain separate batches from mesh geometry.
+
+### Current limits
+- This is a lightweight flat-shaded renderer, not EEVEE or Cycles.
+- No PBR materials, texture mapping, shadow maps, environment lighting, transparency sorting, shader nodes or physically based color management yet.
+- The current wire overlay still displays triangulation edges from the mesh index buffer.
+- Device GPU performance, thermal behavior and visual quality have not been measured on physical Android hardware.
+
+### Validation
+- Android ARM64 build and C++ host tests for this renderer commit are in progress.
