@@ -107,6 +107,7 @@ class NativeUiRenderer {
 
   void render(float widthPx, float heightPx, float density,
               const std::vector<autocraft::Object> &objects,
+              autocraft::ObjectId selectedObject,
               int activeTool, bool playing, float cameraYaw, float cameraPitch,
               const std::string &message)
   {
@@ -182,7 +183,7 @@ class NativeUiRenderer {
     line(vx, vy + vh * 0.52f, vx + vw, vy + vh * 0.52f, 1.1f, rgb(0x8E6262, 210));
     line(vx + vw * 0.5f, vy, vx + vw * 0.5f, vy + vh, 1.1f, rgb(0x5E9279, 210));
     drawScene(vx + vw * 0.5f, vy + vh * 0.48f,
-              std::min(vw, vh), cameraYaw, cameraPitch, objects);
+              std::min(vw, vh), cameraYaw, cameraPitch, objects, selectedObject);
     text("USER PERSPECTIVE", vx + 12, vy + 20, 9, rgb(0xA0AEC0));
     if (!objects.empty()) {
       std::size_t vertices = 0;
@@ -207,14 +208,30 @@ class NativeUiRenderer {
       icon("layers-2", ix + inspector - 34, header + 10, 18, rgb(0xA9B8C9));
       text("COLLECTION", ix + 15, header + 56, 8, rgb(0x8190A3));
       icon("eye", ix + 15, header + 68, 16, rgb(0xAAB8C8));
-      text("Cube", ix + 40, header + 81, 10, rgb(0xDDE6F0));
-      text("TRANSFORM", ix + 15, header + 126, 9, rgb(0x7FAFE0));
-      text("LOCATION", ix + 15, header + 154, 8, rgb(0x8492A4));
-      text("X  0.00    Y  0.00    Z  0.00", ix + 15, header + 172, 8, rgb(0xD4DDE8));
-      text("ROTATION", ix + 15, header + 204, 8, rgb(0x8492A4));
-      text("X  0.00    Y  0.00    Z  0.00", ix + 15, header + 222, 8, rgb(0xD4DDE8));
-      text("SCALE", ix + 15, header + 254, 8, rgb(0x8492A4));
-      text("X  1.00    Y  1.00    Z  1.00", ix + 15, header + 272, 8, rgb(0xD4DDE8));
+      const auto selectedIt = std::find_if(objects.begin(), objects.end(),
+          [&](const autocraft::Object &item) { return item.id == selectedObject; });
+      if (selectedIt == objects.end()) {
+        text("No object selected", ix + 40, header + 81, 9, rgb(0xAAB8C8));
+        text("Tap a mesh in the viewport", ix + 15, header + 112, 8, rgb(0x8492A4));
+      }
+      else {
+        const autocraft::Transform &t = selectedIt->transform;
+        text(selectedIt->name, ix + 40, header + 81, 10, rgb(0xDDE6F0));
+        text("TRANSFORM", ix + 15, header + 126, 9, rgb(0x7FAFE0));
+        char values[96]{};
+        text("LOCATION", ix + 15, header + 154, 8, rgb(0x8492A4));
+        std::snprintf(values, sizeof(values), "X %.2f  Y %.2f  Z %.2f",
+                      t.translation_m.x, t.translation_m.y, t.translation_m.z);
+        text(values, ix + 15, header + 172, 8, rgb(0xD4DDE8));
+        text("ROTATION", ix + 15, header + 204, 8, rgb(0x8492A4));
+        std::snprintf(values, sizeof(values), "X %.2f  Y %.2f  Z %.2f",
+                      t.rotation_euler_rad.x, t.rotation_euler_rad.y, t.rotation_euler_rad.z);
+        text(values, ix + 15, header + 222, 8, rgb(0xD4DDE8));
+        text("SCALE", ix + 15, header + 254, 8, rgb(0x8492A4));
+        std::snprintf(values, sizeof(values), "X %.2f  Y %.2f  Z %.2f",
+                      t.scale.x, t.scale.y, t.scale.z);
+        text(values, ix + 15, header + 272, 8, rgb(0xD4DDE8));
+      }
     }
 
     // Timeline: compact on phones, more room on tablets.
@@ -407,7 +424,8 @@ class NativeUiRenderer {
 
   void drawScene(float cx, float cy, float viewportSize,
                   float yaw, float pitch,
-                  const std::vector<autocraft::Object> &objects)
+                  const std::vector<autocraft::Object> &objects,
+                  autocraft::ObjectId selectedObject)
   {
     if (objects.empty()) {
       text("EMPTY SCENE  •  TAP + TO CREATE A MESH",
@@ -484,14 +502,40 @@ class NativeUiRenderer {
       }
 
       const std::uint32_t colorCode = static_cast<std::uint32_t>(object.id % 3);
-      const Color meshColor = colorCode == 0 ? rgb(0xA9D5FF)
+      const bool selected = object.id == selectedObject;
+      const Color meshColor = selected ? rgb(0x75C5FF)
+                               : colorCode == 0 ? rgb(0xA9D5FF)
                                : colorCode == 1 ? rgb(0xB4DCCB)
                                                 : rgb(0xD7C4F4);
       for (const auto &edge : edges) {
         if (!visible[edge.first] || !visible[edge.second]) continue;
         const auto &a = projected[edge.first];
         const auto &b = projected[edge.second];
-        line(a[0], a[1], b[0], b[1], 2.0f, meshColor);
+        line(a[0], a[1], b[0], b[1], selected ? 2.8f : 1.7f, meshColor);
+      }
+
+      // A small XYZ transform gizmo is anchored to the selected object's origin.
+      if (selected) {
+        auto projectWorld = [&](float wx, float wy, float wz, float *sx, float *sy) {
+          const float viewX = wx * yawCos - wz * yawSin;
+          const float viewZ = wx * yawSin + wz * yawCos;
+          const float viewY = wy * pitchCos - viewZ * pitchSin;
+          const float depth = cameraDistance + wy * pitchSin + viewZ * pitchCos;
+          if (depth <= 0.12f || !std::isfinite(depth)) return false;
+          *sx = cx + viewX * focal / depth;
+          *sy = cy - viewY * focal / depth;
+          return std::isfinite(*sx) && std::isfinite(*sy);
+        };
+        const auto &origin = object.transform.translation_m;
+        float ox = 0, oy = 0, xx = 0, xy = 0, yx = 0, yy = 0, zx = 0, zy = 0;
+        if (projectWorld(origin.x, origin.y, origin.z, &ox, &oy) &&
+            projectWorld(origin.x + 0.48f, origin.y, origin.z, &xx, &xy) &&
+            projectWorld(origin.x, origin.y + 0.48f, origin.z, &yx, &yy) &&
+            projectWorld(origin.x, origin.y, origin.z + 0.48f, &zx, &zy)) {
+          line(ox, oy, xx, xy, 2.6f, rgb(0xF07878));
+          line(ox, oy, yx, yy, 2.6f, rgb(0x77D6A4));
+          line(ox, oy, zx, zy, 2.6f, rgb(0x77AFFF));
+        }
       }
     }
   }
@@ -617,14 +661,147 @@ struct EditorState {
   int cubeCounter = 0;
   bool playing = false;
   bool dragging = false;
+  bool pointerInViewport = false;
+  bool pointerMoved = false;
+  float downX = 0, downY = 0;
   float lastX = 0, lastY = 0;
+  float downCameraYaw = 0.65f, downCameraPitch = 0.35f;
   float cameraYaw = 0.65f, cameraPitch = 0.35f;
+  autocraft::ObjectId selectedObject = 0;
+  autocraft::ObjectId gestureObject = 0;
+  autocraft::Transform gestureStartTransform;
+  autocraft::Transform gesturePreviewTransform;
+  bool gesturePreviewActive = false;
   std::string status = "READY";
 
   void refreshScene()
   {
     const autocraft::Status result = engine.get_scene_objects(&sceneObjects);
-    if (!result.ok()) status = result.message();
+    if (!result.ok()) {
+      status = result.message();
+      return;
+    }
+    if (selectedObject != 0 &&
+        std::none_of(sceneObjects.begin(), sceneObjects.end(),
+                     [&](const autocraft::Object &item) { return item.id == selectedObject; })) {
+      selectedObject = 0;
+    }
+  }
+
+  bool pickObject(float x, float y, float width, float height, autocraft::ObjectId *outId) const
+  {
+    if (!outId) return false;
+    const float timeline = std::min(104.0f, height * 0.22f);
+    const float inspector = width >= 720.0f ? 206.0f : 0.0f;
+    const float vx = 58.0f, vy = 54.0f;
+    const float vw = std::max(80.0f, width - 58.0f - inspector);
+    const float vh = std::max(80.0f, height - 54.0f - timeline);
+    const float cx = vx + vw * 0.5f;
+    const float cy = vy + vh * 0.48f;
+    const float focal = std::min(vw, vh) * 0.9f;
+    const float yawSin = std::sin(cameraYaw), yawCos = std::cos(cameraYaw);
+    const float pitchSin = std::sin(cameraPitch), pitchCos = std::cos(cameraPitch);
+    constexpr float cameraDistance = 4.5f;
+    float bestScore = 1.35f;
+    autocraft::ObjectId bestId = 0;
+
+    for (const auto &object : sceneObjects) {
+      if (object.mesh.positions_m.empty()) continue;
+      float minX = 1.0e9f, minY = 1.0e9f, maxX = -1.0e9f, maxY = -1.0e9f;
+      bool hasPoint = false;
+      for (const auto &source : object.mesh.positions_m) {
+        float px = source.x * object.transform.scale.x;
+        float py = source.y * object.transform.scale.y;
+        float pz = source.z * object.transform.scale.z;
+        const auto &r = object.transform.rotation_euler_rad;
+        const float sx = std::sin(r.x), cxr = std::cos(r.x);
+        const float sy = std::sin(r.y), cyr = std::cos(r.y);
+        const float sz = std::sin(r.z), czr = std::cos(r.z);
+        const float y1 = py * cxr - pz * sx;
+        const float z1 = py * sx + pz * cxr;
+        const float x2 = px * cyr + z1 * sy;
+        const float z2 = -px * sy + z1 * cyr;
+        const float x3 = x2 * czr - y1 * sz;
+        const float y3 = x2 * sz + y1 * czr;
+        px = x3 + object.transform.translation_m.x;
+        py = y3 + object.transform.translation_m.y;
+        pz = z2 + object.transform.translation_m.z;
+        const float viewX = px * yawCos - pz * yawSin;
+        const float viewZ = px * yawSin + pz * yawCos;
+        const float viewY = py * pitchCos - viewZ * pitchSin;
+        const float depth = cameraDistance + py * pitchSin + viewZ * pitchCos;
+        if (depth <= 0.12f || !std::isfinite(depth)) continue;
+        const float sx2 = cx + viewX * focal / depth;
+        const float sy2 = cy - viewY * focal / depth;
+        if (!std::isfinite(sx2) || !std::isfinite(sy2)) continue;
+        minX = std::min(minX, sx2);
+        minY = std::min(minY, sy2);
+        maxX = std::max(maxX, sx2);
+        maxY = std::max(maxY, sy2);
+        hasPoint = true;
+      }
+      if (!hasPoint) continue;
+      const float centerX = (minX + maxX) * 0.5f;
+      const float centerY = (minY + maxY) * 0.5f;
+      const float radius = std::max(20.0f, 0.5f * std::sqrt(
+          (maxX - minX) * (maxX - minX) + (maxY - minY) * (maxY - minY)) + 10.0f);
+      const float dx = x - centerX, dy = y - centerY;
+      const float score = std::sqrt(dx * dx + dy * dy) / radius;
+      if (score <= bestScore) {
+        bestScore = score;
+        bestId = object.id;
+      }
+    }
+    *outId = bestId;
+    return bestId != 0;
+  }
+
+  void updateGesturePreview(float dx, float dy)
+  {
+    if (!gestureObject || activeTool > 2) return;
+    gesturePreviewTransform = gestureStartTransform;
+    if (activeTool == 0) {
+      gesturePreviewTransform.translation_m.x += dx * 0.01f;
+      gesturePreviewTransform.translation_m.y -= dy * 0.01f;
+    }
+    else if (activeTool == 1) {
+      gesturePreviewTransform.rotation_euler_rad.x += dy * 0.012f;
+      gesturePreviewTransform.rotation_euler_rad.z += dx * 0.012f;
+    }
+    else {
+      const float factor = std::clamp(std::exp(dx * 0.01f), 0.05f, 20.0f);
+      gesturePreviewTransform.scale.x = std::clamp(gestureStartTransform.scale.x * factor, 0.05f, 20.0f);
+      gesturePreviewTransform.scale.y = std::clamp(gestureStartTransform.scale.y * factor, 0.05f, 20.0f);
+      gesturePreviewTransform.scale.z = std::clamp(gestureStartTransform.scale.z * factor, 0.05f, 20.0f);
+    }
+    for (auto &object : sceneObjects) {
+      if (object.id == gestureObject) {
+        object.transform = gesturePreviewTransform;
+        gesturePreviewActive = true;
+        break;
+      }
+    }
+    static const char *names[] = {"MOVING", "ROTATING", "SCALING"};
+    status = names[activeTool];
+  }
+
+  void commitGesture()
+  {
+    if (!gesturePreviewActive || !gestureObject) return;
+    const autocraft::Status result = engine.set_transform(gestureObject, gesturePreviewTransform);
+    status = result.ok() ? (activeTool == 0 ? "MOVE APPLIED" :
+                            activeTool == 1 ? "ROTATION APPLIED" : "SCALE APPLIED")
+                         : result.message();
+    gesturePreviewActive = false;
+    gestureObject = 0;
+    refreshScene();
+  }
+
+  void cancelGesture()
+  {
+    gesturePreviewActive = false;
+    gestureObject = 0;
+    refreshScene();
   }
 
   void addCube()
@@ -634,7 +811,10 @@ struct EditorState {
     const autocraft::Status result =
         engine.create_primitive(autocraft::PrimitiveKind::Cube, 1.0f, name, &id);
     status = result.ok() ? "CREATED " + name : result.message();
-    if (result.ok()) refreshScene();
+    if (result.ok()) {
+      selectedObject = id;
+      refreshScene();
+    }
   }
   void undo()
   {
@@ -721,7 +901,7 @@ struct NativeApp {
     if (!eglMakeCurrent(display, surface, surface, context)) return;
     const float width = static_cast<float>(ANativeWindow_getWidth(app->window));
     const float height = static_cast<float>(ANativeWindow_getHeight(app->window));
-    ui.render(width, height, density, state.sceneObjects,
+    ui.render(width, height, density, state.sceneObjects, state.selectedObject,
               state.activeTool, state.playing, state.cameraYaw, state.cameraPitch,
               state.status);
     if (!eglSwapBuffers(display, surface)) {
@@ -747,7 +927,8 @@ struct NativeApp {
     if (x < 58.0f && y < height - 104.0f) {
       state.activeTool = std::clamp(static_cast<int>((y - 64.0f) / 47.0f), 0, 7);
       static const char *names[] = {"MOVE", "ROTATE", "SCALE", "NAVIGATE",
-                                    "DRAW", "SCULPT", "ERASE", "LAYERS"};
+                                    "DRAW NOT READY", "SCULPT NOT READY",
+                                    "ERASE NOT READY", "LAYERS NOT READY"};
       state.status = names[state.activeTool];
       return;
     }
@@ -756,7 +937,14 @@ struct NativeApp {
       state.status = state.playing ? "PLAYING" : "PAUSED";
       return;
     }
-    state.status = "VIEWPORT SELECT";
+    if (state.selectedObject != 0) {
+      const auto it = std::find_if(state.sceneObjects.begin(), state.sceneObjects.end(),
+          [&](const autocraft::Object &item) { return item.id == state.selectedObject; });
+      state.status = it == state.sceneObjects.end() ? "NO OBJECT SELECTED" : "SELECTED " + it->name;
+    }
+    else {
+      state.status = "NO OBJECT SELECTED";
+    }
   }
 };
 
@@ -788,35 +976,94 @@ static int32_t onInputEvent(android_app *app, AInputEvent *event)
   const int action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
   const float x = AMotionEvent_getX(event, 0) / native->density;
   const float y = AMotionEvent_getY(event, 0) / native->density;
+  const float width = static_cast<float>(ANativeWindow_getWidth(app->window)) / native->density;
+  const float height = static_cast<float>(ANativeWindow_getHeight(app->window)) / native->density;
+  const float timeline = std::min(104.0f, height * 0.22f);
+  const float inspector = width >= 720.0f ? 206.0f : 0.0f;
+
   if (action == AMOTION_EVENT_ACTION_DOWN) {
-    native->state.lastX = x;
-    native->state.lastY = y;
-    native->state.dragging = true;
+    auto &state = native->state;
+    state.downX = state.lastX = x;
+    state.downY = state.lastY = y;
+    state.downCameraYaw = state.cameraYaw;
+    state.downCameraPitch = state.cameraPitch;
+    state.dragging = true;
+    state.pointerMoved = false;
+    state.pointerInViewport = x >= 58.0f && x < width - inspector &&
+                              y >= 54.0f && y < height - timeline;
+    state.gestureObject = 0;
+    state.gesturePreviewActive = false;
+
+    if (state.pointerInViewport) {
+      autocraft::ObjectId picked = 0;
+      state.pickObject(x, y, width, height, &picked);
+      state.selectedObject = picked;
+      if (picked != 0) {
+        const auto it = std::find_if(state.sceneObjects.begin(), state.sceneObjects.end(),
+            [&](const autocraft::Object &item) { return item.id == picked; });
+        if (it != state.sceneObjects.end()) {
+          state.gestureObject = picked;
+          state.gestureStartTransform = it->transform;
+          state.gesturePreviewTransform = it->transform;
+          state.status = "SELECTED " + it->name;
+        }
+      }
+      else {
+        state.status = "NO OBJECT SELECTED";
+      }
+    }
     return 1;
   }
+
   if (action == AMOTION_EVENT_ACTION_MOVE && native->state.dragging) {
-    const float dx = x - native->state.lastX;
-    const float dy = y - native->state.lastY;
-    if (native->state.lastX > 58.0f && native->state.lastY > 54.0f) {
-      native->state.cameraYaw += dx * 0.008f;
-      native->state.cameraPitch = std::clamp(native->state.cameraPitch + dy * 0.006f,
-                                             -1.25f, 1.25f);
+    auto &state = native->state;
+    const float dx = x - state.downX;
+    const float dy = y - state.downY;
+    if (std::abs(dx) + std::abs(dy) > 5.0f) state.pointerMoved = true;
+
+    if (state.pointerInViewport && state.pointerMoved) {
+      if (state.activeTool == 3) {
+        state.cameraYaw = state.downCameraYaw + dx * 0.008f;
+        state.cameraPitch = std::clamp(state.downCameraPitch + dy * 0.006f, -1.25f, 1.25f);
+        state.status = "ORBIT CAMERA";
+      }
+      else if (state.gestureObject != 0 && state.activeTool >= 0 && state.activeTool <= 2) {
+        state.updateGesturePreview(dx, dy);
+      }
     }
-    native->state.lastX = x;
-    native->state.lastY = y;
+    state.lastX = x;
+    state.lastY = y;
     return 1;
   }
+
   if (action == AMOTION_EVENT_ACTION_UP) {
-    if (native->state.dragging) {
-      const float dx = x - native->state.lastX;
-      const float dy = y - native->state.lastY;
-      if (std::abs(dx) + std::abs(dy) < 12.0f) native->tap(x, y);
+    auto &state = native->state;
+    const float dx = x - state.downX;
+    const float dy = y - state.downY;
+    if (state.dragging && state.pointerInViewport && state.pointerMoved) {
+      if (state.activeTool >= 0 && state.activeTool <= 2) {
+        if (std::abs(dx) + std::abs(dy) > 5.0f) state.commitGesture();
+        else state.cancelGesture();
+      }
     }
-    native->state.dragging = false;
+    else if (!state.pointerMoved) {
+      native->tap(x, y);
+    }
+    state.dragging = false;
+    state.pointerInViewport = false;
+    state.pointerMoved = false;
+    state.gestureObject = 0;
     return 1;
   }
+
   if (action == AMOTION_EVENT_ACTION_CANCEL) {
-    native->state.dragging = false;
+    auto &state = native->state;
+    if (state.gesturePreviewActive) state.cancelGesture();
+    state.cameraYaw = state.downCameraYaw;
+    state.cameraPitch = state.downCameraPitch;
+    state.dragging = false;
+    state.pointerInViewport = false;
+    state.pointerMoved = false;
     return 1;
   }
   return 0;
