@@ -28,8 +28,11 @@
 - [x] Cache scene snapshots after mutations rather than copying geometry every frame.
 - [ ] Add shaded surface rendering, depth buffer, normals and lighting.
 - [ ] Add camera orbit, pan, pinch zoom, focus selected and orthographic presets.
-- [ ] Add selection/picking and object highlight.
-- [ ] Add transform gizmos and working move/rotate/scale UI commands.
+- [x] Add touch selection using projected mesh bounds and selected-object highlighting.
+- [x] Add basic native Move (XY plane), Rotate (X/Z) and uniform Scale gestures; commit each completed gesture as one undoable engine command.
+- [x] Bind tablet transform inspector to the selected object's real transform values.
+- [ ] Replace projected-bounds picking with GPU/triangle-accurate picking and full axis-constrained transform gizmos.
+- [ ] Add world/local transform spaces, axis locks, numeric entry and non-uniform scale.
 - [ ] Add stable outliner queries and object properties.
 - [ ] Add persistent project storage, recovery and versioned project container.
 - [ ] Validate GLB import/export round trips.
