@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <map>
+#include <vector>
 
 #include "autocraft/types.hpp"
 
@@ -27,6 +28,9 @@ class Scene {
 
   /// Removes the object. If `removed` is not null it receives the object.
   bool erase(ObjectId id, Object *removed);
+
+  /// Atomically replaces all scene objects and advances the next id.
+  void replace(std::vector<Object> objects);
 
  private:
   std::map<ObjectId, Object> objects_;
