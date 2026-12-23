@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // AUTOCRAFT Android native shell. All application logic and UI rendering are C++.
 #include <android/asset_manager.h>
+#include <android/configuration.h>
 #include <android/asset_manager_jni.h>
 #include <android/log.h>
 #include <android/native_window.h>
@@ -692,7 +693,7 @@ static int32_t onInputEvent(android_app *app, AInputEvent *event)
 
 }  // namespace autocraft_mobile
 
-void android_main(android_app *app)
+extern "C" void android_main(android_app *app)
 {
   using namespace autocraft_mobile;
   app_dummy();
