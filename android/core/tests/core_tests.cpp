@@ -269,6 +269,46 @@ void test_concurrent_creation()
   CHECK(engine.object_count() == static_cast<std::size_t>(kThreads * kPerThread));
 }
 
+
+void test_scene_snapshot_tracks_geometry_and_history()
+{
+  Engine engine;
+  std::vector<Object> objects;
+  CHECK(engine.get_scene_objects(&objects).ok());
+  CHECK(objects.empty());
+
+  ObjectId id = 0;
+  CHECK(engine.create_primitive(PrimitiveKind::Cube, 2.0f, "Viewport Cube", &id).ok());
+  CHECK(engine.get_scene_objects(&objects).ok());
+  CHECK(objects.size() == 1);
+  CHECK(objects[0].id == id);
+  CHECK(objects[0].name == "Viewport Cube");
+  CHECK(objects[0].mesh.positions_m.size() == 8);
+  CHECK(objects[0].mesh.triangles.size() == 36);
+
+  Transform transform;
+  transform.translation_m = {1.0f, 2.0f, 3.0f};
+  CHECK(engine.set_transform(id, transform).ok());
+  CHECK(engine.get_scene_objects(&objects).ok());
+  CHECK(objects.size() == 1);
+  CHECK(objects[0].transform.translation_m.x == 1.0f);
+  CHECK(objects[0].transform.translation_m.y == 2.0f);
+  CHECK(objects[0].transform.translation_m.z == 3.0f);
+
+  CHECK(engine.undo().ok());
+  CHECK(engine.get_scene_objects(&objects).ok());
+  CHECK(objects.size() == 1);
+  CHECK(objects[0].transform.translation_m.x == 0.0f);
+
+  CHECK(engine.delete_object(id).ok());
+  CHECK(engine.get_scene_objects(&objects).ok());
+  CHECK(objects.empty());
+  CHECK(engine.undo().ok());
+  CHECK(engine.get_scene_objects(&objects).ok());
+  CHECK(objects.size() == 1);
+  CHECK(objects[0].id == id);
+}
+
 }  // namespace
 
 int main()
@@ -282,6 +322,7 @@ int main()
   test_history_is_bounded();
   test_object_limit();
   test_concurrent_creation();
+  test_scene_snapshot_tracks_geometry_and_history();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d check(s) failed\n", g_failures);
