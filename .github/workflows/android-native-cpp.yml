@@ -1,5 +1,5 @@
 name: Android Native C++ Build
-# Builds the current C++ scene snapshot renderer and the arm64 NativeActivity APK.
+# Builds the current C++ scene snapshot renderer, object counter and arm64 NativeActivity APK.
 
 on:
   push:
