@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "autocraft/command.hpp"
 #include "autocraft/scene.hpp"
@@ -12,9 +13,8 @@
 
 namespace autocraft {
 
-/// Version of the native API exposed through JNI. Bump it on any incompatible
-/// change; the Kotlin side refuses to run against a different version.
-constexpr int kApiVersion = 1;
+/// Version of the native API exposed to platform adapters. Bump it on incompatible changes.
+constexpr int kApiVersion = 2;
 
 /// The single entry point for scene changes. Thread-safe: every call takes an
 /// internal lock, and no exception escapes (failures become a Status).
@@ -38,12 +38,17 @@ class Engine {
   Status redo();
 
   Status get_object_info(ObjectId id, ObjectInfo *out) const;
+
+  /// Copies the current scene into a stable, render-friendly snapshot.
+  /// Call only when the scene changes; rendering must not copy meshes every frame.
+  Status get_scene_objects(std::vector<Object> *out) const;
+
   std::size_t object_count() const;
   bool can_undo() const;
   bool can_redo() const;
 
-  /// Records and returns an error produced by a caller (for example the JNI
-  /// layer rejecting a null argument) so that last_error_* stays accurate.
+  /// Records and returns an error produced by a caller (for example the
+  /// platform adapter rejecting an argument) so last_error_* stays accurate.
   Status reject(ErrorCode code, std::string message);
 
   ErrorCode last_error_code() const;
