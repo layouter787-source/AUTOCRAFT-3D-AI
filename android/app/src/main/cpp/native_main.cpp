@@ -204,7 +204,7 @@ class NativeUiRenderer {
                std::to_string(triangles) + " FACES",
            vx + vw - 190, vy + 20, 8, rgb(0x9CB4CD));
     }
-    text("GRID  |  SOLID  |  ARM64", vx + 12, vy + vh - 14, 8, rgb(0x8795A8));
+    text("3D GRID  |  1 FINGER: ORBIT  |  2 FINGERS: PAN / ZOOM", vx + 12, vy + vh - 14, 8, rgb(0x8795A8));
     text(message.empty() ? "TOUCH A TOOL  •  + TO ADD A CUBE" : message,
          vx + 12, vy + 38, 8, rgb(0x73B9FF));
 
@@ -542,12 +542,6 @@ class NativeUiRenderer {
            cx - 112.0f, cy, 9, rgb(0x8293A7));
       return;
     }
-    auto depthToNdc = [](float depth) {
-      constexpr float nearValue = 0.1f, farValue = 100.0f;
-      const float normalized = std::clamp((depth - nearValue) / (farValue - nearValue),
-                                          0.0f, 1.0f);
-      return normalized * 2.0f - 1.0f;
-    };
 
     for (const autocraft::Object &object : objects) {
       const auto &mesh = object.mesh;
@@ -1387,6 +1381,10 @@ static int32_t onInputEvent(android_app *app, AInputEvent *event)
   if (action == AMOTION_EVENT_ACTION_CANCEL) {
     auto &state = native->state;
     if (state.gesturePreviewActive) state.cancelGesture();
+    if (state.pinching) {
+      state.camera.distance = state.pinchStartCameraDistance;
+      state.camera.target = state.pinchStartCameraTarget;
+    }
     state.camera.yaw = state.downCameraYaw;
     state.camera.pitch = state.downCameraPitch;
     state.pinching = false;
