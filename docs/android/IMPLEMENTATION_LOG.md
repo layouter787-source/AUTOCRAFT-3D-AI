@@ -122,3 +122,19 @@ This log separates source changes from successful builds and device validation. 
 ### Validation
 - The renderer commit passed host tests and ARM64 Android build.
 - Triangle picking, camera-distance sharing and pinch-zoom commits are being validated by a newer workflow run.
+
+
+## 2026-12-23 — Extended primitive modeling set
+
+### Implemented
+- Added UV sphere, cylinder and cone mesh generators to the C++ core alongside the cube and plane.
+- All new meshes are centered at the origin, use deterministic topology and outward-facing triangle winding.
+- Added stable primitive codes 2–4 for sphere, cylinder and cone.
+- Added geometry tests for finite vertex data, valid indices, non-degenerate faces and outward normals.
+- Replaced the single-action add button with a five-option primitive picker (Cube, Plane, Sphere, Cylinder, Cone); creation selects the new object.
+
+### Current limits
+- Sphere uses a fixed 24-segment / 12-ring UV mesh.
+- Cylinder and cone use fixed 32-segment radial tessellation.
+- Primitive dimensions are fixed to 1 meter in the current quick-create menu; a numeric create dialog is not implemented.
+- The primitive menu and new mesh generators are awaiting CI verification for the latest commits.
