@@ -71,11 +71,10 @@ jobs:
 
       - name: Fetch pinned Blender startup file from the canonical LFS server
         env:
-          BLENDER_SOURCE_COMMIT: 2ca6aa7b2800179e5e80ceff261168b274265e7a
           STARTUP_BLEND_SHA256: 1335899143c7e77bcb0f6e3680fd99078c0af481a1238e4ed7d4eb1ddd7dd353
         run: |
           git remote add blender-upstream https://projects.blender.org/blender/blender.git
-          git lfs fetch --include="release/datafiles/startup.blend" blender-upstream "$BLENDER_SOURCE_COMMIT"
+          git lfs fetch --include="release/datafiles/startup.blend" blender-upstream HEAD
           git lfs checkout release/datafiles/startup.blend
           test "$(stat -c %s release/datafiles/startup.blend)" -eq 121384
           echo "$STARTUP_BLEND_SHA256  release/datafiles/startup.blend" | sha256sum --check
