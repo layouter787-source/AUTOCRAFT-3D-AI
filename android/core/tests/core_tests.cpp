@@ -95,6 +95,62 @@ void test_plane_orientation()
   }
 }
 
+void test_extended_primitive_geometry()
+{
+  const PrimitiveKind kinds[] = {
+      PrimitiveKind::Sphere, PrimitiveKind::Cylinder, PrimitiveKind::Cone};
+  const std::size_t minimumVertices[] = {200, 60, 30};
+  for (std::size_t kindIndex = 0; kindIndex < 3; ++kindIndex) {
+    const Mesh mesh = make_primitive_mesh(kinds[kindIndex], 2.0f);
+    CHECK(mesh.positions_m.size() >= minimumVertices[kindIndex]);
+    CHECK(!mesh.triangles.empty());
+    CHECK(mesh.triangles.size() % 3 == 0);
+    for (const Vec3 &point : mesh.positions_m) {
+      CHECK(std::isfinite(point.x));
+      CHECK(std::isfinite(point.y));
+      CHECK(std::isfinite(point.z));
+    }
+    for (std::size_t i = 0; i + 2 < mesh.triangles.size(); i += 3) {
+      const std::uint32_t ia = mesh.triangles[i];
+      const std::uint32_t ib = mesh.triangles[i + 1];
+      const std::uint32_t ic = mesh.triangles[i + 2];
+      CHECK(ia < mesh.positions_m.size());
+      CHECK(ib < mesh.positions_m.size());
+      CHECK(ic < mesh.positions_m.size());
+      if (ia >= mesh.positions_m.size() || ib >= mesh.positions_m.size() ||
+          ic >= mesh.positions_m.size()) continue;
+      const Vec3 &a = mesh.positions_m[ia];
+      const Vec3 &b = mesh.positions_m[ib];
+      const Vec3 &c = mesh.positions_m[ic];
+      const Vec3 u{b.x - a.x, b.y - a.y, b.z - a.z};
+      const Vec3 v{c.x - a.x, c.y - a.y, c.z - a.z};
+      const Vec3 n{u.y * v.z - u.z * v.y,
+                   u.z * v.x - u.x * v.z,
+                   u.x * v.y - u.y * v.x};
+      const Vec3 center{(a.x + b.x + c.x) / 3.0f,
+                        (a.y + b.y + c.y) / 3.0f,
+                        (a.z + b.z + c.z) / 3.0f};
+      CHECK(n.x * n.x + n.y * n.y + n.z * n.z > 1.0e-8f);
+      CHECK(n.x * center.x + n.y * center.y + n.z * center.z > 0.0f);
+    }
+  }
+
+  PrimitiveKind mapped = PrimitiveKind::Cube;
+  CHECK(primitive_kind_from_code(2, &mapped).ok());
+  CHECK(mapped == PrimitiveKind::Sphere);
+  CHECK(primitive_kind_from_code(3, &mapped).ok());
+  CHECK(mapped == PrimitiveKind::Cylinder);
+  CHECK(primitive_kind_from_code(4, &mapped).ok());
+  CHECK(mapped == PrimitiveKind::Cone);
+
+  Engine engine;
+  ObjectId sphereId = 0, cylinderId = 0, coneId = 0;
+  CHECK(engine.create_primitive(PrimitiveKind::Sphere, 1.0f, "Sphere", &sphereId).ok());
+  CHECK(engine.create_primitive(PrimitiveKind::Cylinder, 1.0f, "Cylinder", &cylinderId).ok());
+  CHECK(engine.create_primitive(PrimitiveKind::Cone, 1.0f, "Cone", &coneId).ok());
+  CHECK(engine.object_count() == 3);
+}
+
 void test_primitive_validation()
 {
   Engine engine;
@@ -380,6 +436,7 @@ int main()
 {
   test_cube_geometry();
   test_plane_orientation();
+  test_extended_primitive_geometry();
   test_primitive_validation();
   test_transform_validation();
   test_undo_redo_create_transform_delete();
