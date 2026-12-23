@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Apply the pinned upstream Blender Android platform patch set to this checkout.
-# This is a CI/dev preparation step; it never changes the committed branch by itself.
+# Validate the pinned upstream Blender Android tree without force-merging it
+# into AUTOCRAFT's diverged Blender source. A clean upstream worktree is used
+# so incompatible core changes cannot be silently discarded.
 set -euo pipefail
 
 UPSTREAM_REPO="https://github.com/blender/blender.git"
@@ -8,26 +9,32 @@ UPSTREAM_COMMIT="2ca6aa7b2800179e5e80ceff261168b274265e7a"
 EXPECTED_MERGE_BASE="3e3deb17b645c2fdbf89059a3fdd286efa52fd24"
 
 if [[ ! -f CMakeLists.txt || ! -d source/blender || ! -f GNUmakefile ]]; then
-  echo "ERROR: run this script from the root of the full Blender source checkout." >&2
+  echo "ERROR: run from the root of the full Blender source checkout." >&2
   exit 2
 fi
 if ! git diff --quiet || ! git diff --cached --quiet; then
-  echo "ERROR: checkout must be clean before applying upstream Android patches." >&2
+  echo "ERROR: checkout must be clean before upstream validation." >&2
   exit 2
 fi
 
-echo "Fetching pinned Blender Android platform revision..."
+echo "Fetching pinned upstream Android revision..."
 git fetch --no-tags "$UPSTREAM_REPO" "$UPSTREAM_COMMIT"
 BASE="$(git merge-base HEAD FETCH_HEAD)"
 if [[ "$BASE" != "$EXPECTED_MERGE_BASE" ]]; then
-  echo "ERROR: unexpected merge base: $BASE (expected $EXPECTED_MERGE_BASE)." >&2
-  echo "The local Blender source revision changed; re-audit before applying the patch set." >&2
+  echo "ERROR: source ancestry changed: $BASE (expected $EXPECTED_MERGE_BASE)." >&2
   exit 3
 fi
 
-echo "Applying upstream Android platform/dependency/runtime changes with a three-way merge..."
-git diff --binary --find-renames "$BASE" FETCH_HEAD -- | git apply --3way --index -
-git diff --check
+tmp="$(mktemp -d)"
+cleanup() {
+  git worktree remove --force "$tmp/upstream" >/dev/null 2>&1 || true
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+
+echo "Creating isolated worktree at upstream Android commit..."
+git worktree add --detach "$tmp/upstream" FETCH_HEAD >/dev/null
+cd "$tmp/upstream"
 
 required=(
   build_files/cmake/platform/platform_android_toolchain.cmake
@@ -39,16 +46,16 @@ required=(
 )
 for path in "${required[@]}"; do
   if [[ ! -s "$path" ]]; then
-    echo "ERROR: upstream Android integration file missing after patch: $path" >&2
+    echo "ERROR: pinned upstream revision is missing: $path" >&2
     exit 4
   fi
 done
 
-if ! grep -q 'lib/android_arm64' .gitmodules; then
-  echo "ERROR: Android ARM64 dependency submodule was not added." >&2
+grep -q 'lib/android_arm64' .gitmodules || {
+  echo "ERROR: Android ARM64 dependency submodule missing from upstream revision." >&2
   exit 5
-fi
+}
 
-echo "Upstream Android patch set applied cleanly."
-echo "Changed paths: $(git diff --cached --name-only | wc -l)"
-echo "Next required stage: initialize lib/android_arm64, install NDK/SDK, then configure/build Blender."
+echo "PASS: pinned upstream Android source tree is internally present."
+echo "NOTE: this validates upstream files only; it does NOT merge or build Blender."
+echo "AUTOCRAFT integration still requires a deliberate source-base migration and native C++ bootstrap."
