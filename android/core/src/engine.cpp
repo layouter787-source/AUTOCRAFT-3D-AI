@@ -5,9 +5,13 @@
 #include <memory>
 #include <new>
 #include <utility>
+#include <cmath>
+#include <limits>
+#include <unordered_set>
 
 #include "autocraft/primitives.hpp"
 #include "autocraft/validation.hpp"
+#include "autocraft/limits.hpp"
 
 namespace autocraft {
 
@@ -105,6 +109,51 @@ Status Engine::delete_object(ObjectId id)
 {
   return guarded(
       [&]() -> Status { return history_.execute(scene_, std::make_unique<DeleteObjectCommand>(id)); });
+}
+
+Status Engine::replace_scene(std::vector<Object> objects)
+{
+  return guarded([&]() -> Status {
+    if (objects.size() > Limits::kMaxObjects) {
+      return Status::Error(ErrorCode::LimitExceeded, "project object limit exceeded");
+    }
+    std::unordered_set<ObjectId> ids;
+    ids.reserve(objects.size());
+    std::size_t totalVertices = 0;
+    std::size_t totalIndices = 0;
+    for (const Object &object : objects) {
+      if (object.id == 0 || object.id == std::numeric_limits<ObjectId>::max() ||
+          !ids.insert(object.id).second) {
+        return Status::Error(ErrorCode::InvalidArgument, "invalid or duplicate project object id");
+      }
+      Status status = validate_name(object.name);
+      if (!status.ok()) return status;
+      status = validate_transform(object.transform);
+      if (!status.ok()) return status;
+      if (object.mesh.positions_m.size() > Limits::kMaxMeshVertices ||
+          object.mesh.triangles.size() > Limits::kMaxMeshIndices ||
+          object.mesh.triangles.size() % 3 != 0 ||
+          totalVertices > Limits::kMaxProjectVertices - object.mesh.positions_m.size() ||
+          totalIndices > Limits::kMaxProjectIndices - object.mesh.triangles.size()) {
+        return Status::Error(ErrorCode::LimitExceeded, "project geometry budget exceeded");
+      }
+      totalVertices += object.mesh.positions_m.size();
+      totalIndices += object.mesh.triangles.size();
+      for (const Vec3 &point : object.mesh.positions_m) {
+        if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z)) {
+          return Status::Error(ErrorCode::NonFiniteValue, "project mesh contains non-finite vertices");
+        }
+      }
+      for (const std::uint32_t index : object.mesh.triangles) {
+        if (index >= object.mesh.positions_m.size()) {
+          return Status::Error(ErrorCode::InvalidArgument, "project mesh index is out of range");
+        }
+      }
+    }
+    scene_.replace(std::move(objects));
+    history_.clear();
+    return Status::Ok();
+  });
 }
 
 Status Engine::undo()
