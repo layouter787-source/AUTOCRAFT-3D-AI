@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Minimal dependency-free test runner for the host build of the core.
+#include <cmath>
 #include <cstdio>
 #include <limits>
 #include <set>
