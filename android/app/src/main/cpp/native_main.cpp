@@ -120,7 +120,8 @@ class NativeUiRenderer {
               const std::vector<autocraft::Object> &objects,
               autocraft::ObjectId selectedObject,
               int activeTool, bool playing, float cameraYaw, float cameraPitch,
-              float cameraDistance, const std::string &message)
+              float cameraDistance, bool primitiveMenuOpen,
+              const std::string &message)
   {
     if (!ready_) return;
     density_ = std::max(0.75f, density);
@@ -266,6 +267,26 @@ class NativeUiRenderer {
          rulerX + rulerW * 0.12f, ty + 60, 2, rgb(0x75B7FF));
     text("KEYFRAMES   •   CHANNELS   •   PLAYBACK", rulerX, ty + 68, 8, rgb(0x78889B));
     flushBatches(vx, vy, vw, vh);
+    if (primitiveMenuOpen) {
+      // The compact primitive picker is flushed after the scene so it stays on top.
+      solidBatch_.clear();
+      iconBatch_.clear();
+      textBatch_.clear();
+      constexpr float tileWidth = 50.0f;
+      constexpr float tileGap = 3.0f;
+      const float menuX = std::max(62.0f, width_ - 286.0f);
+      const float menuY = 56.0f;
+      rect(menuX, menuY, 278.0f, 48.0f, rgb(0x101923, 248));
+      const char *labels[] = {"CUBE", "PLANE", "SPHERE", "CYL", "CONE"};
+      for (int i = 0; i < 5; ++i) {
+        const float itemX = menuX + 8.0f + i * (tileWidth + tileGap);
+        rect(itemX, menuY + 5.0f, tileWidth, 38.0f, rgb(i == 0 ? 0x294A69 : 0x202B38));
+        text(labels[i], itemX + 4.0f, menuY + 29.0f, 7.5f, rgb(0xE5EDF6));
+      }
+      flush(solidBatch_, 0, 0);
+      flush(iconBatch_, iconAtlas_, 1);
+      flush(textBatch_, fontTexture_, 2);
+    }
   }
 
   bool containsIcon(const std::string &name) const
@@ -751,6 +772,7 @@ struct EditorState {
   int activeTool = 0;
   int cubeCounter = 0;
   bool playing = false;
+  bool primitiveMenuOpen = false;
   bool dragging = false;
   bool pointerInViewport = false;
   bool pointerMoved = false;
@@ -994,17 +1016,29 @@ struct EditorState {
     return true;
   }
 
-  void addCube()
+  void addPrimitive(autocraft::PrimitiveKind kind)
   {
+    const char *baseName = "Object";
+    switch (kind) {
+      case autocraft::PrimitiveKind::Cube: baseName = "Cube"; break;
+      case autocraft::PrimitiveKind::Plane: baseName = "Plane"; break;
+      case autocraft::PrimitiveKind::Sphere: baseName = "Sphere"; break;
+      case autocraft::PrimitiveKind::Cylinder: baseName = "Cylinder"; break;
+      case autocraft::PrimitiveKind::Cone: baseName = "Cone"; break;
+    }
     autocraft::ObjectId id = 0;
-    const std::string name = "Cube " + std::to_string(++cubeCounter);
-    const autocraft::Status result =
-        engine.create_primitive(autocraft::PrimitiveKind::Cube, 1.0f, name, &id);
+    const std::string name = std::string(baseName) + " " + std::to_string(++cubeCounter);
+    const autocraft::Status result = engine.create_primitive(kind, 1.0f, name, &id);
     status = result.ok() ? "CREATED " + name : result.message();
     if (result.ok()) {
       selectedObject = id;
       refreshScene();
     }
+  }
+
+  void addCube()
+  {
+    addPrimitive(autocraft::PrimitiveKind::Cube);
   }
   void undo()
   {
@@ -1093,7 +1127,7 @@ struct NativeApp {
     const float height = static_cast<float>(ANativeWindow_getHeight(app->window));
     ui.render(width, height, density, state.sceneObjects, state.selectedObject,
               state.activeTool, state.playing, state.cameraYaw, state.cameraPitch,
-              state.cameraDistance, state.status);
+              state.cameraDistance, state.primitiveMenuOpen, state.status);
     if (!eglSwapBuffers(display, surface)) {
       const EGLint error = eglGetError();
       if (error == EGL_CONTEXT_LOST) {
@@ -1106,8 +1140,21 @@ struct NativeApp {
   {
     const float width = static_cast<float>(ANativeWindow_getWidth(app->window)) / density;
     const float height = static_cast<float>(ANativeWindow_getHeight(app->window)) / density;
+    const float menuX = std::max(62.0f, width - 286.0f);
+    if (state.primitiveMenuOpen && y >= 56.0f && y < 104.0f &&
+        x >= menuX + 8.0f && x < menuX + 270.0f) {
+      const int index = std::clamp(static_cast<int>((x - (menuX + 8.0f)) / 53.0f), 0, 4);
+      const autocraft::PrimitiveKind kinds[] = {
+          autocraft::PrimitiveKind::Cube, autocraft::PrimitiveKind::Plane,
+          autocraft::PrimitiveKind::Sphere, autocraft::PrimitiveKind::Cylinder,
+          autocraft::PrimitiveKind::Cone};
+      state.addPrimitive(kinds[index]);
+      state.primitiveMenuOpen = false;
+      return;
+    }
+    state.primitiveMenuOpen = false;
     if (y < 54.0f) {
-      if (x > width - 58.0f) state.addCube();
+      if (x > width - 58.0f) state.primitiveMenuOpen = true;
       else if (x > width - 99.0f) state.redo();
       else if (x > width - 140.0f) state.undo();
       else if (x > width - 181.0f) {
@@ -1210,8 +1257,12 @@ static int32_t onInputEvent(android_app *app, AInputEvent *event)
     state.downCameraPitch = state.cameraPitch;
     state.dragging = true;
     state.pointerMoved = false;
-    state.pointerInViewport = x >= 58.0f && x < width - inspector &&
-                              y >= 54.0f && y < height - timeline;
+    const float menuX = std::max(62.0f, width - 286.0f);
+    const bool overPrimitiveMenu = state.primitiveMenuOpen &&
+        x >= menuX && x < menuX + 278.0f && y >= 56.0f && y < 104.0f;
+    state.pointerInViewport = !overPrimitiveMenu &&
+        x >= 58.0f && x < width - inspector &&
+        y >= 54.0f && y < height - timeline;
     state.gestureObject = 0;
     state.gesturePreviewActive = false;
 
