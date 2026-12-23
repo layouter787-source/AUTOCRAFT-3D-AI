@@ -73,8 +73,7 @@ jobs:
           STARTUP_BLEND_SHA256: 1335899143c7e77bcb0f6e3680fd99078c0af481a1238e4ed7d4eb1ddd7dd353
         run: |
           git remote add blender-upstream https://projects.blender.org/blender/blender.git
-          git fetch --depth=1 --no-tags blender-upstream "$BLENDER_SOURCE_COMMIT"
-          git lfs fetch --include="release/datafiles/startup.blend" blender-upstream FETCH_HEAD
+          git lfs fetch --include="release/datafiles/startup.blend" blender-upstream "$BLENDER_SOURCE_COMMIT"
           git lfs checkout release/datafiles/startup.blend
           test "$(stat -c %s release/datafiles/startup.blend)" -eq 121384
           echo "$STARTUP_BLEND_SHA256  release/datafiles/startup.blend" | sha256sum --check
