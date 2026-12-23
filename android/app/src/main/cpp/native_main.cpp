@@ -85,10 +85,12 @@ class NativeUiRenderer {
 
   void shutdown()
   {
-    for (auto &entry : icons_) {
-      if (entry.second) glDeleteTextures(1, &entry.second);
-    }
-    icons_.clear();
+    if (iconAtlas_) glDeleteTextures(1, &iconAtlas_);
+    iconAtlas_ = 0;
+    iconUvs_.clear();
+    solidBatch_.clear();
+    iconBatch_.clear();
+    textBatch_.clear();
     if (fontTexture_) glDeleteTextures(1, &fontTexture_);
     if (vbo_) glDeleteBuffers(1, &vbo_);
     if (vao_) glDeleteVertexArrays(1, &vao_);
@@ -107,6 +109,9 @@ class NativeUiRenderer {
     density_ = std::max(0.75f, density);
     width_ = widthPx / density_;
     height_ = heightPx / density_;
+    solidBatch_.clear();
+    iconBatch_.clear();
+    textBatch_.clear();
     glViewport(0, 0, static_cast<GLsizei>(widthPx), static_cast<GLsizei>(heightPx));
     glClearColor(0.055f, 0.067f, 0.086f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -212,19 +217,22 @@ class NativeUiRenderer {
     line(rulerX + rulerW * 0.12f, ty + 20,
          rulerX + rulerW * 0.12f, ty + 60, 2, rgb(0x75B7FF));
     text("KEYFRAMES   •   CHANNELS   •   PLAYBACK", rulerX, ty + 68, 8, rgb(0x78889B));
+    flushBatches();
   }
 
   bool containsIcon(const std::string &name) const
   {
-    return icons_.find(name) != icons_.end();
+    return iconUvs_.find(name) != iconUvs_.end();
   }
 
  private:
   bool ready_ = false;
-  GLuint program_ = 0, vao_ = 0, vbo_ = 0, fontTexture_ = 0;
+  struct IconUv { float u0, v0, u1, v1; };
+  GLuint program_ = 0, vao_ = 0, vbo_ = 0, fontTexture_ = 0, iconAtlas_ = 0;
   GLint viewportLoc_ = -1, modeLoc_ = -1, textureLoc_ = -1;
   float width_ = 0, height_ = 0, density_ = 1;
-  std::unordered_map<std::string, GLuint> icons_;
+  std::unordered_map<std::string, IconUv> iconUvs_;
+  std::vector<Vertex> solidBatch_, iconBatch_, textBatch_;
   stbtt_bakedchar glyphs_[96]{};
   static constexpr int kFontAtlas = 512;
 
@@ -297,7 +305,17 @@ class NativeUiRenderer {
     return true;
   }
 
-  void upload(const std::vector<Vertex> &vertices, GLuint texture, int mode)
+  void pushQuad(std::vector<Vertex> &batch, float x0, float y0, float x1, float y1,
+                float u0, float v0, float u1, float v1, Color color)
+  {
+    const Vertex a{x0, y0, u0, v0, color};
+    const Vertex b{x1, y0, u1, v0, color};
+    const Vertex c{x1, y1, u1, v1, color};
+    const Vertex d{x0, y1, u0, v1, color};
+    batch.insert(batch.end(), {a, b, c, a, c, d});
+  }
+
+  void flush(const std::vector<Vertex> &vertices, GLuint texture, int mode)
   {
     if (vertices.empty()) return;
     glUseProgram(program_);
@@ -315,19 +333,17 @@ class NativeUiRenderer {
     glBindVertexArray(0);
   }
 
-  std::vector<Vertex> quad(float x0, float y0, float x1, float y1,
-                           float u0, float v0, float u1, float v1, Color color)
+  void flushBatches()
   {
-    const Vertex a{x0, y0, u0, v0, color};
-    const Vertex b{x1, y0, u1, v0, color};
-    const Vertex c{x1, y1, u1, v1, color};
-    const Vertex d{x0, y1, u0, v1, color};
-    return {a, b, c, a, c, d};
+    // Three submissions per frame: solid UI, Lucide atlas, and glyph atlas.
+    flush(solidBatch_, 0, 0);
+    flush(iconBatch_, iconAtlas_, 1);
+    flush(textBatch_, fontTexture_, 2);
   }
 
   void rect(float x, float y, float w, float h, Color color)
   {
-    upload(quad(x, y, x + w, y + h, 0, 0, 0, 0, color), 0, 0);
+    pushQuad(solidBatch_, x, y, x + w, y + h, 0, 0, 0, 0, color);
   }
 
   void line(float x0, float y0, float x1, float y1, float thickness, Color color)
@@ -340,14 +356,16 @@ class NativeUiRenderer {
     const Vertex b{x1 + nx, y1 + ny, 0, 0, color};
     const Vertex c{x1 - nx, y1 - ny, 0, 0, color};
     const Vertex d{x0 - nx, y0 - ny, 0, 0, color};
-    upload({a, b, c, a, c, d}, 0, 0);
+    solidBatch_.insert(solidBatch_.end(), {a, b, c, a, c, d});
   }
 
   void icon(const std::string &name, float x, float y, float size, Color tint)
   {
-    const auto it = icons_.find(name);
-    if (it == icons_.end()) return;
-    upload(quad(x, y, x + size, y + size, 0, 0, 1, 1, tint), it->second, 1);
+    const auto it = iconUvs_.find(name);
+    if (it == iconUvs_.end() || iconAtlas_ == 0) return;
+    const IconUv &uv = it->second;
+    pushQuad(iconBatch_, x, y, x + size, y + size,
+             uv.u0, uv.v0, uv.u1, uv.v1, tint);
   }
 
   void text(const std::string &value, float x, float y, float size, Color color)
@@ -371,7 +389,7 @@ class NativeUiRenderer {
                      q.y1 * scale + y * (1.0f - scale), q.s0, q.t1, color};
       vertices.insert(vertices.end(), {a, b, c, a, c, d});
     }
-    upload(vertices, fontTexture_, 2);
+    textBatch_.insert(textBatch_.end(), vertices.begin(), vertices.end());
   }
 
   void drawCube(float cx, float cy, float size, float yaw, float pitch)
@@ -456,8 +474,15 @@ class NativeUiRenderer {
         "eye", "eye-off", "sliders-horizontal", "brush", "eraser", "scissors",
         "spline", "sun", "video", "image"
     };
+    constexpr int iconSize = 48;
+    constexpr int columns = 8;
+    constexpr int maxRows = 4;
+    constexpr int atlasWidth = columns * iconSize;
+    constexpr int atlasHeight = maxRows * iconSize;
+    std::vector<unsigned char> atlas(atlasWidth * atlasHeight * 4, 0);
     NSVGrasterizer *rasterizer = nsvgCreateRasterizer();
     if (!rasterizer) return;
+    int slot = 0;
     for (const char *name : names) {
       const std::string path = std::string("lucide/") + name + ".svg";
       AAsset *asset = AAssetManager_open(assets, path.c_str(), AASSET_MODE_BUFFER);
@@ -473,24 +498,41 @@ class NativeUiRenderer {
       }
       NSVGimage *image = nsvgParse(svg.data(), "px", 96.0f);
       if (!image) continue;
-      constexpr int iconSize = 48;
       std::vector<unsigned char> pixels(iconSize * iconSize * 4, 0);
       nsvgRasterize(rasterizer, image, 0, 0, 2.0f, pixels.data(),
                     iconSize, iconSize, iconSize * 4);
-      GLuint texture = 0;
-      glGenTextures(1, &texture);
-      glBindTexture(GL_TEXTURE_2D, texture);
-      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, iconSize, iconSize, 0,
-                   GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-      icons_[name] = texture;
       nsvgDelete(image);
+
+      const int column = slot % columns;
+      const int row = slot / columns;
+      for (int y = 0; y < iconSize; ++y) {
+        const size_t dst = (static_cast<size_t>(row * iconSize + y) * atlasWidth +
+                            column * iconSize) * 4;
+        std::memcpy(atlas.data() + dst, pixels.data() + static_cast<size_t>(y) * iconSize * 4,
+                    iconSize * 4);
+      }
+      const float invW = 1.0f / atlasWidth;
+      const float invH = 1.0f / atlasHeight;
+      iconUvs_[name] = {
+          column * iconSize * invW + 0.5f * invW,
+          row * iconSize * invH + 0.5f * invH,
+          (column + 1) * iconSize * invW - 0.5f * invW,
+          (row + 1) * iconSize * invH - 0.5f * invH
+      };
+      ++slot;
     }
     nsvgDeleteRasterizer(rasterizer);
-    LOGI("Loaded %zu Lucide SVG icons", icons_.size());
+    if (slot == 0) return;
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glGenTextures(1, &iconAtlas_);
+    glBindTexture(GL_TEXTURE_2D, iconAtlas_);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, atlasWidth, atlasHeight, 0,
+                 GL_RGBA, GL_UNSIGNED_BYTE, atlas.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    LOGI("Loaded %d Lucide SVG icons into one atlas", slot);
   }
 };
 
