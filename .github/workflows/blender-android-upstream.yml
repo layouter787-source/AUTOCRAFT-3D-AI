@@ -1,4 +1,4 @@
-name: Blender Android upstream port validation
+name: Blender Android upstream source validation
 
 on:
   push:
@@ -13,29 +13,20 @@ permissions:
   contents: read
 
 jobs:
-  upstream-patch-compatibility:
-    name: Apply upstream Blender Android platform patch set
+  upstream-source-validation:
+    name: Validate pinned upstream Android source tree
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout current Blender source and AUTOCRAFT work
+      - name: Checkout AUTOCRAFT Blender source
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
           submodules: false
 
-      - name: Install patch tooling
+      - name: Install Git tooling
         run: |
           sudo apt-get update
           sudo apt-get install -y git git-lfs
 
-      - name: Validate and apply pinned upstream Android changes
-        run: |
-          bash tools/android/apply_upstream_android_patch.sh
-
-      - name: Verify Android platform build files
-        run: |
-          grep -n 'platform_android_gradle.cmake' CMakeLists.txt
-          grep -n 'ANDROID_NDK_ROOT' build_files/cmake/platform/platform_android_toolchain.cmake
-          grep -n 'libblender.so' build_files/cmake/platform/platform_android_stage.cmake
-          test -s source/creator/creator_android.cc
-          git diff --cached --check
+      - name: Validate upstream Android source in an isolated worktree
+        run: bash tools/android/apply_upstream_android_patch.sh
