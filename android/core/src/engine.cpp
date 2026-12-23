@@ -75,7 +75,7 @@ Status Engine::create_primitive(PrimitiveKind kind,
     if (!status.ok()) {
       return status;
     }
-    // The newest command is always retained by History, so `raw` is valid here.
+    // The newest command is always retained by History, so raw is valid here.
     *out_id = raw->created_id();
     return Status::Ok();
   });
@@ -130,6 +130,21 @@ Status Engine::get_object_info(ObjectId id, ObjectInfo *out) const
     out->vertex_count = object->mesh.positions_m.size();
     out->triangle_count = object->mesh.triangles.size() / 3;
     out->transform = object->transform;
+    return Status::Ok();
+  });
+}
+
+Status Engine::get_scene_objects(std::vector<Object> *out) const
+{
+  return guarded([&]() -> Status {
+    if (out == nullptr) {
+      return Status::Error(ErrorCode::InvalidArgument, "snapshot output is null");
+    }
+    out->clear();
+    out->reserve(scene_.object_count());
+    for (const auto &entry : scene_.objects()) {
+      out->push_back(entry.second);
+    }
     return Status::Ok();
   });
 }
