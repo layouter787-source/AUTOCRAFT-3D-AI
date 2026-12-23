@@ -36,6 +36,8 @@ class Engine {
   Status delete_object(ObjectId id);
   Status undo();
   Status redo();
+  /// Replaces the full scene after validation and clears the undo/redo history.
+  Status replace_scene(std::vector<Object> objects);
 
   Status get_object_info(ObjectId id, ObjectInfo *out) const;
 
