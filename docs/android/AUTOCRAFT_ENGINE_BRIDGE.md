@@ -51,6 +51,8 @@ A Blender contributor has an open Draft/WIP proposal, PR #166113, that adds a na
 
 This is a much better technical base for native C++ window/input handling than swapping SDLActivity for a bare NativeActivity. It does **not** mean the whole Android package has no Java: GameActivity still supplies the Android platform Activity layer. The rendering, Blender engine, GHOST backend and application behavior remain native C++; the proposal does not use Kotlin for the app UI.
 
-The proposal is still marked Draft/WIP and is not merged upstream. AUTOCRAFT therefore does not import it blindly. Workflow `.github/workflows/blender-android-native-ghost-compat.yml` fetches the contributor branch and checks whether its two native-backend commits apply cleanly to the pinned Blender Android source. Only after compatibility and a real ARM64 build pass should these changes be committed into the product branch.
+The proposal is still marked Draft/WIP and is not merged upstream. Its two native-backend commits have now been imported into the **isolated candidate branch** `integration/android-blender-native-ghost` after the compatibility workflow confirmed that they apply cleanly and pass `git diff --check`. The clean baseline branch `integration/android-blender-native` remains unchanged. The candidate still requires a successful real ARM64 Blender build, APK packaging, and Android runtime validation before it can be promoted.
+
+The candidate build is tracked by `.github/workflows/blender-android-arm64.yml`; the source import is tracked by `.github/workflows/apply-native-ghost.yml`.
 
 Reference: Blender PR [#166113 — WIP: Android ghost native](https://projects.blender.org/blender/blender/pulls/166113).
