@@ -14,6 +14,11 @@ struct Limits {
   static constexpr float kMaxPrimitiveSizeM = 1000.0f;
   static constexpr float kMaxAbsTranslationM = 1.0e6f;
   static constexpr float kMaxScale = 1.0e4f;
+  static constexpr std::size_t kMaxProjectBytes = 128u * 1024u * 1024u;
+  static constexpr std::size_t kMaxMeshVertices = 2u * 1000u * 1000u;
+  static constexpr std::size_t kMaxMeshIndices = 6u * 1000u * 1000u;
+  static constexpr std::size_t kMaxProjectVertices = 4u * 1000u * 1000u;
+  static constexpr std::size_t kMaxProjectIndices = 12u * 1000u * 1000u;
 };
 
 }  // namespace autocraft
