@@ -33,7 +33,10 @@ cleanup() {
 trap cleanup EXIT
 
 echo "Creating isolated worktree at upstream Android commit..."
-git worktree add --detach "$tmp/upstream" FETCH_HEAD >/dev/null
+# Android source validation does not need large LFS assets. Some upstream LFS
+# objects are unavailable on the mirror; skip their smudge downloads so a missing
+# binary asset cannot prevent inspection of the tracked source tree.
+GIT_LFS_SKIP_SMUDGE=1 git worktree add --detach "$tmp/upstream" FETCH_HEAD >/dev/null
 cd "$tmp/upstream"
 
 required=(
