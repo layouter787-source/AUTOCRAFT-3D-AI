@@ -52,7 +52,7 @@ static Color rgb(unsigned int value, GLubyte alpha = 255)
 }
 
 struct Vertex {
-  float x, y, u, v;
+  float x, y, z, u, v;
   Color color;
 };
 
@@ -76,11 +76,16 @@ class NativeUiRenderer {
     glEnableVertexAttribArray(2);
     glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vertex),
                           reinterpret_cast<void *>(offsetof(Vertex, color)));
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                          reinterpret_cast<void *>(offsetof(Vertex, z)));
     glBindVertexArray(0);
 
     loadFont();
     loadIcons(assets);
     solidBatch_.reserve(6000);
+    meshBatch_.reserve(12000);
+    wireBatch_.reserve(12000);
     iconBatch_.reserve(240);
     textBatch_.reserve(2400);
     glEnable(GL_BLEND);
@@ -96,6 +101,8 @@ class NativeUiRenderer {
     iconAtlas_ = 0;
     iconUvs_.clear();
     solidBatch_.clear();
+    meshBatch_.clear();
+    wireBatch_.clear();
     iconBatch_.clear();
     textBatch_.clear();
     if (fontTexture_) glDeleteTextures(1, &fontTexture_);
@@ -119,11 +126,14 @@ class NativeUiRenderer {
     width_ = widthPx / density_;
     height_ = heightPx / density_;
     solidBatch_.clear();
+    meshBatch_.clear();
+    wireBatch_.clear();
     iconBatch_.clear();
     textBatch_.clear();
     glViewport(0, 0, static_cast<GLsizei>(widthPx), static_cast<GLsizei>(heightPx));
     glClearColor(0.055f, 0.067f, 0.086f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
+    glClearDepthf(1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     const float header = 54.0f;
     const float timeline = std::min(104.0f, height_ * 0.22f);
@@ -253,7 +263,7 @@ class NativeUiRenderer {
     line(rulerX + rulerW * 0.12f, ty + 20,
          rulerX + rulerW * 0.12f, ty + 60, 2, rgb(0x75B7FF));
     text("KEYFRAMES   •   CHANNELS   •   PLAYBACK", rulerX, ty + 68, 8, rgb(0x78889B));
-    flushBatches();
+    flushBatches(vx, vy, vw, vh);
   }
 
   bool containsIcon(const std::string &name) const
@@ -268,7 +278,7 @@ class NativeUiRenderer {
   GLint viewportLoc_ = -1, modeLoc_ = -1, textureLoc_ = -1;
   float width_ = 0, height_ = 0, density_ = 1;
   std::unordered_map<std::string, IconUv> iconUvs_;
-  std::vector<Vertex> solidBatch_, iconBatch_, textBatch_;
+  std::vector<Vertex> solidBatch_, meshBatch_, wireBatch_, iconBatch_, textBatch_;
   stbtt_bakedchar glyphs_[96]{};
   static constexpr int kFontAtlas = 512;
 
@@ -296,13 +306,14 @@ class NativeUiRenderer {
       layout(location=0) in vec2 aPosition;
       layout(location=1) in vec2 aUV;
       layout(location=2) in vec4 aColor;
+      layout(location=3) in float aDepth;
       uniform vec2 uViewport;
       out vec2 vUV;
       out vec4 vColor;
       void main() {
         vec2 p = vec2((aPosition.x / uViewport.x) * 2.0 - 1.0,
                       1.0 - (aPosition.y / uViewport.y) * 2.0);
-        gl_Position = vec4(p, 0.0, 1.0);
+        gl_Position = vec4(p, aDepth, 1.0);
         vUV = aUV;
         vColor = aColor;
       })";
@@ -344,10 +355,10 @@ class NativeUiRenderer {
   void pushQuad(std::vector<Vertex> &batch, float x0, float y0, float x1, float y1,
                 float u0, float v0, float u1, float v1, Color color)
   {
-    const Vertex a{x0, y0, u0, v0, color};
-    const Vertex b{x1, y0, u1, v0, color};
-    const Vertex c{x1, y1, u1, v1, color};
-    const Vertex d{x0, y1, u0, v1, color};
+    const Vertex a{x0, y0, 0.0f, u0, v0, color};
+    const Vertex b{x1, y0, 0.0f, u1, v0, color};
+    const Vertex c{x1, y1, 0.0f, u1, v1, color};
+    const Vertex d{x0, y1, 0.0f, u0, v1, color};
     batch.insert(batch.end(), {a, b, c, a, c, d});
   }
 
@@ -369,10 +380,24 @@ class NativeUiRenderer {
     glBindVertexArray(0);
   }
 
-  void flushBatches()
+  void flushBatches(float clipX, float clipY, float clipW, float clipH)
   {
-    // Three submissions per frame: solid UI, Lucide atlas, and glyph atlas.
     flush(solidBatch_, 0, 0);
+    if (!meshBatch_.empty() || !wireBatch_.empty()) {
+      glEnable(GL_SCISSOR_TEST);
+      glScissor(static_cast<GLint>(clipX * density_),
+                static_cast<GLint>((height_ - clipY - clipH) * density_),
+                static_cast<GLsizei>(clipW * density_),
+                static_cast<GLsizei>(clipH * density_));
+      glEnable(GL_DEPTH_TEST);
+      glDepthFunc(GL_LESS);
+      glDepthMask(GL_TRUE);
+      flush(meshBatch_, 0, 0);
+      glDepthFunc(GL_LEQUAL);
+      flush(wireBatch_, 0, 0);
+      glDisable(GL_DEPTH_TEST);
+      glDisable(GL_SCISSOR_TEST);
+    }
     flush(iconBatch_, iconAtlas_, 1);
     flush(textBatch_, fontTexture_, 2);
   }
@@ -388,11 +413,36 @@ class NativeUiRenderer {
     const float length = std::max(0.001f, std::sqrt(dx * dx + dy * dy));
     const float nx = -dy / length * thickness * 0.5f;
     const float ny = dx / length * thickness * 0.5f;
-    const Vertex a{x0 + nx, y0 + ny, 0, 0, color};
-    const Vertex b{x1 + nx, y1 + ny, 0, 0, color};
-    const Vertex c{x1 - nx, y1 - ny, 0, 0, color};
-    const Vertex d{x0 - nx, y0 - ny, 0, 0, color};
+    const Vertex a{x0 + nx, y0 + ny, 0.0f, 0.0f, 0.0f, color};
+    const Vertex b{x1 + nx, y1 + ny, 0.0f, 0.0f, 0.0f, color};
+    const Vertex c{x1 - nx, y1 - ny, 0.0f, 0.0f, 0.0f, color};
+    const Vertex d{x0 - nx, y0 - ny, 0.0f, 0.0f, 0.0f, color};
     solidBatch_.insert(solidBatch_.end(), {a, b, c, a, c, d});
+  }
+
+  void meshLine(float x0, float y0, float z0, float x1, float y1, float z1,
+                float thickness, Color color)
+  {
+    const float dx = x1 - x0, dy = y1 - y0;
+    const float length = std::max(0.001f, std::sqrt(dx * dx + dy * dy));
+    const float nx = -dy / length * thickness * 0.5f;
+    const float ny = dx / length * thickness * 0.5f;
+    constexpr float depthBias = 0.0015f;
+    const Vertex a{x0 + nx, y0 + ny, z0 - depthBias, 0.0f, 0.0f, color};
+    const Vertex b{x1 + nx, y1 + ny, z1 - depthBias, 0.0f, 0.0f, color};
+    const Vertex c{x1 - nx, y1 - ny, z1 - depthBias, 0.0f, 0.0f, color};
+    const Vertex d{x0 - nx, y0 - ny, z0 - depthBias, 0.0f, 0.0f, color};
+    wireBatch_.insert(wireBatch_.end(), {a, b, c, a, c, d});
+  }
+
+  void depthTriangle(float x0, float y0, float z0,
+                     float x1, float y1, float z1,
+                     float x2, float y2, float z2, Color color)
+  {
+    meshBatch_.insert(meshBatch_.end(), {
+        Vertex{x0, y0, z0, 0.0f, 0.0f, color},
+        Vertex{x1, y1, z1, 0.0f, 0.0f, color},
+        Vertex{x2, y2, z2, 0.0f, 0.0f, color}});
   }
 
   void icon(const std::string &name, float x, float y, float size, Color tint)
@@ -414,13 +464,13 @@ class NativeUiRenderer {
       stbtt_aligned_quad q{};
       stbtt_GetBakedQuad(glyphs_, kFontAtlas, kFontAtlas, ch - 32, &penX, &penY, &q, 1);
       const Vertex a{q.x0 * scale + x * (1.0f - scale),
-                     q.y0 * scale + y * (1.0f - scale), q.s0, q.t0, color};
+                     q.y0 * scale + y * (1.0f - scale), 0.0f, q.s0, q.t0, color};
       const Vertex b{q.x1 * scale + x * (1.0f - scale),
-                     q.y0 * scale + y * (1.0f - scale), q.s1, q.t0, color};
+                     q.y0 * scale + y * (1.0f - scale), 0.0f, q.s1, q.t0, color};
       const Vertex c{q.x1 * scale + x * (1.0f - scale),
-                     q.y1 * scale + y * (1.0f - scale), q.s1, q.t1, color};
+                     q.y1 * scale + y * (1.0f - scale), 0.0f, q.s1, q.t1, color};
       const Vertex d{q.x0 * scale + x * (1.0f - scale),
-                     q.y1 * scale + y * (1.0f - scale), q.s0, q.t1, color};
+                     q.y1 * scale + y * (1.0f - scale), 0.0f, q.s0, q.t1, color};
       textBatch_.insert(textBatch_.end(), {a, b, c, a, c, d});
     }
   }
@@ -442,102 +492,139 @@ class NativeUiRenderer {
     const float pitchCos = std::cos(pitch);
     const float focal = viewportSize * 0.9f;
     constexpr float cameraDistance = 4.5f;
+    constexpr float nearPlane = 0.1f;
+    auto depthToNdc = [](float depth) {
+      constexpr float nearValue = 0.1f, farValue = 100.0f;
+      const float normalized = std::clamp((depth - nearValue) / (farValue - nearValue),
+                                          0.0f, 1.0f);
+      return normalized * 2.0f - 1.0f;
+    };
 
     for (const autocraft::Object &object : objects) {
       const auto &mesh = object.mesh;
       if (mesh.positions_m.empty() || mesh.triangles.empty()) continue;
 
       std::vector<std::array<float, 2>> projected(mesh.positions_m.size());
+      std::vector<autocraft::Vec3> worldPositions(mesh.positions_m.size());
+      std::vector<float> projectedDepth(mesh.positions_m.size(), 1.0f);
       std::vector<bool> visible(mesh.positions_m.size(), false);
 
       for (std::size_t i = 0; i < mesh.positions_m.size(); ++i) {
         const autocraft::Vec3 &source = mesh.positions_m[i];
         const autocraft::Transform &transform = object.transform;
-
-        // Object transform: scale, then XYZ Euler rotation, then translation.
         float x = source.x * transform.scale.x;
         float y = source.y * transform.scale.y;
         float z = source.z * transform.scale.z;
-
         const float rx = transform.rotation_euler_rad.x;
         const float ry = transform.rotation_euler_rad.y;
         const float rz = transform.rotation_euler_rad.z;
-
         const float sx = std::sin(rx), cxr = std::cos(rx);
         const float sy = std::sin(ry), cyr = std::cos(ry);
         const float sz = std::sin(rz), czr = std::cos(rz);
-
         const float y1 = y * cxr - z * sx;
         const float z1 = y * sx + z * cxr;
         const float x2 = x * cyr + z1 * sy;
         const float z2 = -x * sy + z1 * cyr;
         const float x3 = x2 * czr - y1 * sz;
         const float y3 = x2 * sz + y1 * czr;
-
         x = x3 + transform.translation_m.x;
         y = y3 + transform.translation_m.y;
         z = z2 + transform.translation_m.z;
+        worldPositions[i] = {x, y, z};
 
-        // Orbit camera around the scene origin.
         const float viewX = x * yawCos - z * yawSin;
         const float viewZ = x * yawSin + z * yawCos;
         const float viewY = y * pitchCos - viewZ * pitchSin;
         const float depth = cameraDistance + y * pitchSin + viewZ * pitchCos;
-        if (depth <= 0.12f || !std::isfinite(depth)) continue;
-
-        projected[i] = {
-            cx + viewX * focal / depth,
-            cy - viewY * focal / depth
-        };
+        if (depth <= nearPlane || !std::isfinite(depth)) continue;
+        projected[i] = {cx + viewX * focal / depth, cy - viewY * focal / depth};
+        projectedDepth[i] = depthToNdc(depth);
         visible[i] = std::isfinite(projected[i][0]) && std::isfinite(projected[i][1]);
-      }
-
-      // Derive unique wire edges from the actual triangle index buffer.
-      std::set<std::pair<std::uint32_t, std::uint32_t>> edges;
-      for (std::size_t i = 0; i + 2 < mesh.triangles.size(); i += 3) {
-        const std::uint32_t a = mesh.triangles[i];
-        const std::uint32_t b = mesh.triangles[i + 1];
-        const std::uint32_t d = mesh.triangles[i + 2];
-        if (a >= projected.size() || b >= projected.size() || d >= projected.size()) continue;
-        edges.emplace(std::min(a, b), std::max(a, b));
-        edges.emplace(std::min(b, d), std::max(b, d));
-        edges.emplace(std::min(d, a), std::max(d, a));
       }
 
       const std::uint32_t colorCode = static_cast<std::uint32_t>(object.id % 3);
       const bool selected = object.id == selectedObject;
-      const Color meshColor = selected ? rgb(0x75C5FF)
-                               : colorCode == 0 ? rgb(0xA9D5FF)
-                               : colorCode == 1 ? rgb(0xB4DCCB)
-                                                : rgb(0xD7C4F4);
+      const Color baseColor = selected ? rgb(0x5FADEB)
+                               : colorCode == 0 ? rgb(0x75AEDD)
+                               : colorCode == 1 ? rgb(0x79B99A)
+                                                : rgb(0xA58DD1);
+      constexpr float lightX = 0.36f, lightY = 0.54f, lightZ = 0.76f;
+
+      // Fill triangle surfaces with basic Lambert lighting and depth testing.
+      for (std::size_t i = 0; i + 2 < mesh.triangles.size(); i += 3) {
+        const std::uint32_t ia = mesh.triangles[i];
+        const std::uint32_t ib = mesh.triangles[i + 1];
+        const std::uint32_t ic = mesh.triangles[i + 2];
+        if (ia >= projected.size() || ib >= projected.size() || ic >= projected.size() ||
+            !visible[ia] || !visible[ib] || !visible[ic]) continue;
+        const autocraft::Vec3 &a = worldPositions[ia];
+        const autocraft::Vec3 &b = worldPositions[ib];
+        const autocraft::Vec3 &c = worldPositions[ic];
+        const float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+        const float vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+        const float nx = uy * vz - uz * vy;
+        const float ny = uz * vx - ux * vz;
+        const float nz = ux * vy - uy * vx;
+        const float normalLength = std::sqrt(nx * nx + ny * ny + nz * nz);
+        const float diffuse = normalLength > 1.0e-6f
+            ? std::max(0.0f, (nx * lightX + ny * lightY + nz * lightZ) / normalLength)
+            : 0.0f;
+        const float shade = 0.24f + diffuse * 0.76f;
+        const Color faceColor{
+            static_cast<GLubyte>(baseColor.r * shade),
+            static_cast<GLubyte>(baseColor.g * shade),
+            static_cast<GLubyte>(baseColor.b * shade), 255};
+        const auto &pa = projected[ia];
+        const auto &pb = projected[ib];
+        const auto &pc = projected[ic];
+        depthTriangle(pa[0], pa[1], projectedDepth[ia],
+                      pb[0], pb[1], projectedDepth[ib],
+                      pc[0], pc[1], projectedDepth[ic], faceColor);
+      }
+
+      std::set<std::pair<std::uint32_t, std::uint32_t>> edges;
+      for (std::size_t i = 0; i + 2 < mesh.triangles.size(); i += 3) {
+        const std::uint32_t a = mesh.triangles[i];
+        const std::uint32_t b = mesh.triangles[i + 1];
+        const std::uint32_t c = mesh.triangles[i + 2];
+        if (a >= projected.size() || b >= projected.size() || c >= projected.size()) continue;
+        edges.emplace(std::min(a, b), std::max(a, b));
+        edges.emplace(std::min(b, c), std::max(b, c));
+        edges.emplace(std::min(c, a), std::max(c, a));
+      }
+      const Color edgeColor = selected ? rgb(0xD0ECFF) : rgb(0xD2DFEA);
       for (const auto &edge : edges) {
         if (!visible[edge.first] || !visible[edge.second]) continue;
         const auto &a = projected[edge.first];
         const auto &b = projected[edge.second];
-        line(a[0], a[1], b[0], b[1], selected ? 2.8f : 1.7f, meshColor);
+        meshLine(a[0], a[1], projectedDepth[edge.first],
+                 b[0], b[1], projectedDepth[edge.second],
+                 selected ? 2.3f : 1.2f, edgeColor);
       }
 
-      // A small XYZ transform gizmo is anchored to the selected object's origin.
       if (selected) {
-        auto projectWorld = [&](float wx, float wy, float wz, float *sx, float *sy) {
+        auto projectWorld = [&](float wx, float wy, float wz,
+                                float *sx, float *sy, float *sz) {
           const float viewX = wx * yawCos - wz * yawSin;
           const float viewZ = wx * yawSin + wz * yawCos;
           const float viewY = wy * pitchCos - viewZ * pitchSin;
           const float depth = cameraDistance + wy * pitchSin + viewZ * pitchCos;
-          if (depth <= 0.12f || !std::isfinite(depth)) return false;
+          if (depth <= nearPlane || !std::isfinite(depth)) return false;
           *sx = cx + viewX * focal / depth;
           *sy = cy - viewY * focal / depth;
+          *sz = depthToNdc(depth);
           return std::isfinite(*sx) && std::isfinite(*sy);
         };
         const auto &origin = object.transform.translation_m;
-        float ox = 0, oy = 0, xx = 0, xy = 0, yx = 0, yy = 0, zx = 0, zy = 0;
-        if (projectWorld(origin.x, origin.y, origin.z, &ox, &oy) &&
-            projectWorld(origin.x + 0.48f, origin.y, origin.z, &xx, &xy) &&
-            projectWorld(origin.x, origin.y + 0.48f, origin.z, &yx, &yy) &&
-            projectWorld(origin.x, origin.y, origin.z + 0.48f, &zx, &zy)) {
-          line(ox, oy, xx, xy, 2.6f, rgb(0xF07878));
-          line(ox, oy, yx, yy, 2.6f, rgb(0x77D6A4));
-          line(ox, oy, zx, zy, 2.6f, rgb(0x77AFFF));
+        float ox = 0, oy = 0, oz = 0;
+        float xx = 0, xy = 0, xz = 0, yx = 0, yy = 0, yz = 0, zx = 0, zy = 0, zz = 0;
+        if (projectWorld(origin.x, origin.y, origin.z, &ox, &oy, &oz) &&
+            projectWorld(origin.x + 0.48f, origin.y, origin.z, &xx, &xy, &xz) &&
+            projectWorld(origin.x, origin.y + 0.48f, origin.z, &yx, &yy, &yz) &&
+            projectWorld(origin.x, origin.y, origin.z + 0.48f, &zx, &zy, &zz)) {
+          meshLine(ox, oy, oz, xx, xy, xz, 2.6f, rgb(0xF07878));
+          meshLine(ox, oy, oz, yx, yy, yz, 2.6f, rgb(0x77D6A4));
+          meshLine(ox, oy, oz, zx, zy, zz, 2.6f, rgb(0x77AFFF));
         }
       }
     }
