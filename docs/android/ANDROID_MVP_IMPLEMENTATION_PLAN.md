@@ -32,7 +32,9 @@
 - [x] Add touch selection using projected mesh bounds and selected-object highlighting.
 - [x] Add basic native Move (XY plane), Rotate (X/Z) and uniform Scale gestures; commit each completed gesture as one undoable engine command.
 - [x] Bind tablet transform inspector to the selected object's real transform values.
-- [ ] Replace projected-bounds picking with GPU/triangle-accurate picking and full axis-constrained transform gizmos.
+- [x] Replace projected-bounds selection with CPU projected-triangle picking and nearest-depth object selection.
+- [x] Add two-finger pinch zoom on the viewport with bounded camera distance.
+- [ ] Add GPU picking, full axis-constrained transform gizmos and two-finger pan.
 - [ ] Add world/local transform spaces, axis locks, numeric entry and non-uniform scale.
 - [ ] Add stable outliner queries and object properties.
 - [x] Add a bounded, versioned binary project container preserving mesh data, IDs, names and transforms.
