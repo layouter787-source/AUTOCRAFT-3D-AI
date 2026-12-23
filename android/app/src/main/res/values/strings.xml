@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AutoCraft 3D</string>
+    <string name="title">AutoCraft 3D AI</string>
+    <string name="api_version">API nativa v%1$d</string>
+    <string name="object_count">Objetos na cena: %1$d</string>
+    <string name="add_cube">Adicionar cubo</string>
+    <string name="undo">Desfazer</string>
+    <string name="redo">Refazer</string>
+</resources>

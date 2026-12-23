@@ -1,0 +1,46 @@
+# AUTOCRAFT Android-to-Blender integration bridge
+
+**Integration base:** Blender Android source commit `2ca6aa7b2800179e5e80ceff261168b274265e7a`  
+**Branch:** `integration/android-blender-native`
+
+## What this branch is
+
+This branch starts from the pinned Blender Android upstream tree. It preserves the AUTOCRAFT Android C++ prototype under `android/` so its viewport, input handling, icons, and host-tested scene code can be migrated deliberately without overwriting Blender's implementation.
+
+## Two different engines — do not confuse them
+
+### Blender engine (upstream)
+
+- Blender's real source is under `source/`, with BKE, DNA, dependency graph, editors, GPU, GHOST and creator code.
+- Android builds the actual Blender application as `libblender.so`; `source/creator/creator_android.cc` reaches `creator_main()`.
+- `build_files/cmake/platform/platform_android_gradle.cmake` builds and installs Blender first, then stages its shared libraries and runtime assets into `release/android`. Gradle packages that staged output; it does not compile the Blender engine itself.
+- The upstream launcher is `release/android/app/src/main/java/org/blender/blender/BlenderActivity.java`, an SDL Java Activity. It loads SDL3 and Blender, prepares the runtime directory, and sets environment variables used by the native creator.
+
+### AUTOCRAFT prototype (ported as a separate module)
+
+- `android/core/` is an independent C++ scene/model prototype.
+- `android/app/src/main/cpp/native_main.cpp` owns its current native rendering and interaction path.
+- It uses NativeActivity/native_app_glue and OpenGL ES; the custom scene file format is not Blender's `.blend` format.
+- It is not linked to BKE, BMesh, DNA, depsgraph, Blender editors, EEVEE or Cycles. Its mesh/material implementation is not a Blender replacement.
+
+The imported `android/` project is intentionally retained as a migration reference. It is not silently wired into Blender's Gradle launcher and does not yet produce a Blender-powered AUTOCRAFT application.
+
+## Non-negotiable integration gates
+
+1. Keep Blender's source and its build system authoritative. Do not replace its core build files with the prototype's CMake project.
+2. Reuse the prototype's touch-navigation/UI ideas only after the viewport data and operations are driven by Blender's real scene/dependency graph.
+3. Implement and test a supported native lifecycle/window/input bridge. Merely changing the manifest from SDLActivity to NativeActivity is not enough: SDL/GHOST lifecycle, window, input, pause/resume and surface recreation all need a compatible implementation.
+4. Package Blender's staged runtime, shared libraries and required assets. Missing required LFS/submodule/dependency payloads must remain a hard build failure.
+5. Acceptance requires an ARM64 APK that links the real `libblender.so`, opens and saves a genuine `.blend` fixture, and passes runtime checks on Android. Host C++ tests or a successful prototype APK do not satisfy this gate.
+
+## Immediate next implementation order
+
+- Verify the upstream source tree and dependency submodule can be provisioned reproducibly.
+- Establish a real Blender Android configure/build job using the pinned SDK/NDK/CMake toolchain.
+- Define the C++-only Android lifecycle adapter against the exact SDL3/GHOST APIs in this pinned revision.
+- Extract reusable AUTOCRAFT viewport presentation and touch-navigation code from the prototype; replace its independent scene backend with Blender-owned data and operators.
+- Add .blend open/save and Android instrumentation smoke tests before expanding tools or workspace features.
+
+## Current truth
+
+The upstream Android platform work is an initial port, not a finished phone-first Blender UX. The imported AUTOCRAFT prototype is useful source material, not a complete Blender port. Neither fact should be hidden in status reports or APK labels.
