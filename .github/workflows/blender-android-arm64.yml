@@ -91,6 +91,15 @@ jobs:
             echo "Android zstd dependency remained an LFS pointer after pull" >&2
             exit 1
           fi
+          # Check every LFS-tracked target dependency, not only the first linker failure.
+          git -C lib/android_arm64 lfs ls-files -n > /tmp/android-lfs-files.txt
+          test -s /tmp/android-lfs-files.txt
+          while IFS= read -r path; do
+            if grep -a -q '^version https://git-lfs.github.com/spec/v1' "lib/android_arm64/$path"; then
+              echo "Android dependency remained an LFS pointer: $path" >&2
+              exit 1
+            fi
+          done < /tmp/android-lfs-files.txt
 
       - name: Fetch pinned Blender startup file from the canonical LFS server
         env:
