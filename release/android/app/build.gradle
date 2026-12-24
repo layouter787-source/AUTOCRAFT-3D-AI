@@ -15,7 +15,8 @@ android {
     compileSdkVersion = 36
 
     defaultConfig {
-        applicationId = 'org.blender.blender'
+        // Distinct install identity for AUTOCRAFT; keep Blender's namespace for upstream Java resources.
+        applicationId = 'com.autocraft3d.ai'
 
         // Passed by the `gradle_assemble` CMake target defined in platform_android_gradle.cmake.
         // TODO: Could also be baked in the gradle.properties file instead of being passed on invocation.
