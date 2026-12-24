@@ -378,6 +378,19 @@ void GHOST_InputAndroid::processTouchEvent(GHOST_SystemAndroid &system,
     r_angle = std::atan2(by - ay, bx - ax);
   };
 
+  auto touch_centroid = [&](float r_center[2]) {
+    r_center[0] = 0.0f;
+    r_center[1] = 0.0f;
+    for (int32_t i = 0; i < event.pointerCount; i++) {
+      const GameActivityPointerAxes &pointer = event.pointers[i];
+      r_center[0] += GameActivityPointerAxes_getX(&pointer);
+      r_center[1] += GameActivityPointerAxes_getY(&pointer);
+    }
+    const float inverse_count = 1.0f / float(event.pointerCount);
+    r_center[0] *= inverse_count;
+    r_center[1] *= inverse_count;
+  };
+
   const GameActivityPointerAxes &first = event.pointers[0];
   const float x = GameActivityPointerAxes_getX(&first);
   const float y = GameActivityPointerAxes_getY(&first);
@@ -404,23 +417,52 @@ void GHOST_InputAndroid::processTouchEvent(GHOST_SystemAndroid &system,
 
     case AMOTION_EVENT_ACTION_POINTER_DOWN:
       touch_max_pointers_ = std::max(touch_max_pointers_, int(event.pointerCount));
-      if (event.pointerCount != 2 || touch_gesture_) {
-        break;
+      if (event.pointerCount == 2 && !touch_gesture_) {
+        /* A second finger turns the touch into a navigation gesture. */
+        if (touch_button_down_) {
+          push_button(system, window, GHOST_kButtonMaskLeft, false, GHOST_TABLET_DATA_NONE);
+          touch_button_down_ = false;
+        }
+        gesture_state(gesture_center_, gesture_distance_, gesture_angle_);
+        gesture_magnify_remainder_ = 0.0f;
+        gesture_rotate_remainder_ = 0.0f;
+        touch_gesture_ = true;
+        push_cursor(system, window, gesture_center_[0], gesture_center_[1], GHOST_TABLET_DATA_NONE);
       }
-      /* A second finger turns the touch into a navigation gesture. */
-      if (touch_button_down_) {
-        push_button(system, window, GHOST_kButtonMaskLeft, false, GHOST_TABLET_DATA_NONE);
-        touch_button_down_ = false;
+      else if (event.pointerCount >= 3 && touch_gesture_) {
+        /* Three or more fingers select the dedicated pan gesture. Reset its origin
+         * whenever the finger count changes so the view does not jump. */
+        touch_centroid(gesture_center_);
+        gesture_distance_ = 0.0f;
+        gesture_magnify_remainder_ = 0.0f;
+        gesture_rotate_remainder_ = 0.0f;
       }
-      gesture_state(gesture_center_, gesture_distance_, gesture_angle_);
-      gesture_magnify_remainder_ = 0.0f;
-      gesture_rotate_remainder_ = 0.0f;
-      touch_gesture_ = true;
-      push_cursor(system, window, gesture_center_[0], gesture_center_[1], GHOST_TABLET_DATA_NONE);
       break;
 
     case AMOTION_EVENT_ACTION_MOVE:
-      if (touch_gesture_ && event.pointerCount >= 2) {
+      if (touch_gesture_ && event.pointerCount >= 3) {
+        float center[2];
+        touch_centroid(center);
+
+        /* Three-finger translation is a true pan, independent of desktop modifier keys. */
+        if (!touch_moved_) {
+          const float moved = std::hypot(center[0] - gesture_center_[0],
+                                         center[1] - gesture_center_[1]);
+          if (moved < tap_slop && (now_ms - touch_down_ms_) < tap_ms) {
+            break;
+          }
+          touch_moved_ = true;
+        }
+
+        const int32_t pan_x = int32_t(center[0]) - int32_t(gesture_center_[0]);
+        const int32_t pan_y = int32_t(center[1]) - int32_t(gesture_center_[1]);
+        if (pan_x || pan_y) {
+          push_trackpad(system, window, GHOST_kTrackpadEventPan, center, pan_x, pan_y);
+        }
+        gesture_center_[0] = center[0];
+        gesture_center_[1] = center[1];
+      }
+      else if (touch_gesture_ && event.pointerCount == 2) {
         float center[2], distance, angle;
         gesture_state(center, distance, angle);
 
