@@ -16,7 +16,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 import com.google.androidgamesdk.GameActivity;
@@ -32,23 +31,11 @@ public class BlenderActivity extends GameActivity {
 
     /* NOTE: Not an override with GameActivity, called from `android_main()` via JNI instead. */
     public String[] getArguments() {
-        /* Utility hook to pass command-line start-up arguments via ADB.
-         *
-         * Usage example:
-         *   adb shell am start -n org.blender.blender/.BlenderActivity --es args '"--debug-gpu --log ghost.*,gpu.* --log-level debug"'
-         *
-         * TODO: Disable for non-debug builds, as otherwise this could lead to injection (any other app can launch
-         *       the Blender activity with a --python-expr)
-         */
-
-        /* NOTE: naively whitespace-split, quoting (as in --python-expr "something space something") is not supported. */
+        /* Accept only a document-open request from Android. Do not accept arbitrary command-line
+         * arguments from other apps: Blender exposes powerful scripting options and this Activity
+         * is exported for ACTION_VIEW file intents. */
         List<String> arguments = new ArrayList<>();
         Intent intent = getIntent();
-
-        String extraArguments = intent.getStringExtra("args");
-        if (extraArguments != null && !extraArguments.trim().isEmpty()) {
-            Collections.addAll(arguments, extraArguments.trim().split("\\s+"));
-        }
 
         /* Support opening a .blend file from an Android file browser, copying the file from the opening itent (if any)
            to app-private storage to access the file via a normal path, and add the resulting path to the argument list.*/
