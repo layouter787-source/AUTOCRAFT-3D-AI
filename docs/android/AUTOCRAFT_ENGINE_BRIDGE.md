@@ -69,3 +69,15 @@ The Blender ARM64 build has progressed through source checkout, Android dependen
 The current ARM64 candidate build is tracked by workflow run [51616024274](https://github.com/layouter787-source/AUTOCRAFT-3D-AI/actions/runs/51616024274). The independent baseline build is run [51616016078](https://github.com/layouter787-source/AUTOCRAFT-3D-AI/actions/runs/51616016078).
 
 **Promotion gate remains unchanged:** an APK must contain the actual ARM64 `libblender.so`, launch successfully, and open/save a genuine `.blend` fixture before it can be called a Blender-powered AUTOCRAFT build. Device testing remains a separate required gate.
+## Android touch-navigation mapping
+
+The native Android input path now separates 2-finger navigation from 3-finger pan. This avoids requiring a physical Shift key for moving the 3D view:
+
+- One finger: normal Blender pointer interaction (select, click, drag the active tool).
+- Two-finger drag: trackpad navigation/orbit in the 3D View.
+- Pinch: zoom.
+- Two-finger twist: view rotation event.
+- Three-finger drag: dedicated pan event, mapped to Blender's existing Shift-trackpad pan binding.
+- Two-finger tap: undo; three-finger tap: redo; four-finger tap: toggle the current area full-screen.
+
+The three-finger pan subtype is emitted only by the Android GHOST backend. It is routed to the existing `MOUSEPAN` event with a synthetic Shift modifier for that event only; it does not alter the physical keyboard modifier state or desktop navigation behavior. Gesture mapping must still be verified on an actual Android touchscreen after a successful APK build.
