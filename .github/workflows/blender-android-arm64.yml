@@ -67,14 +67,28 @@ jobs:
           test -d lib/android_arm64
           test -n "$(find lib/android_arm64 -mindepth 1 -maxdepth 1 -print -quit)"
 
-      - name: Materialize host dependency LFS libraries
+      - name: Materialize host and Android dependency LFS libraries
         run: |
+          # Host tools link against the Linux x64 dependency snapshot.
           env -u GIT_LFS_SKIP_SMUDGE git -C lib/linux_x64 lfs pull origin HEAD
           env -u GIT_LFS_SKIP_SMUDGE git -C lib/linux_x64 lfs checkout
           file lib/linux_x64/tbb/lib/libtbbmalloc.so
           readelf -h lib/linux_x64/tbb/lib/libtbbmalloc.so | grep -E 'Machine:.*Advanced Micro Devices X86-64'
           if grep -a -q '^version https://git-lfs.github.com/spec/v1' lib/linux_x64/tbb/lib/libtbbmalloc.so; then
             echo "TBB host dependency remained an LFS pointer after pull" >&2
+            exit 1
+          fi
+
+          # Android ARM64 target libraries are also stored in Git LFS.
+          env -u GIT_LFS_SKIP_SMUDGE git -C lib/android_arm64 lfs pull origin HEAD
+          env -u GIT_LFS_SKIP_SMUDGE git -C lib/android_arm64 lfs checkout
+          file lib/android_arm64/zstd/lib/libzstd.a
+          if ! head -c 8 lib/android_arm64/zstd/lib/libzstd.a | grep -a -q '^!<arch>'; then
+            echo "Android zstd dependency is not a valid ar archive" >&2
+            exit 1
+          fi
+          if grep -a -q '^version https://git-lfs.github.com/spec/v1' lib/android_arm64/zstd/lib/libzstd.a; then
+            echo "Android zstd dependency remained an LFS pointer after pull" >&2
             exit 1
           fi
 
