@@ -67,6 +67,17 @@ jobs:
           test -d lib/android_arm64
           test -n "$(find lib/android_arm64 -mindepth 1 -maxdepth 1 -print -quit)"
 
+      - name: Materialize host dependency LFS libraries
+        run: |
+          env -u GIT_LFS_SKIP_SMUDGE git -C lib/linux_x64 lfs pull origin HEAD
+          env -u GIT_LFS_SKIP_SMUDGE git -C lib/linux_x64 lfs checkout
+          file lib/linux_x64/tbb/lib/libtbbmalloc.so
+          readelf -h lib/linux_x64/tbb/lib/libtbbmalloc.so | grep -E 'Machine:.*Advanced Micro Devices X86-64'
+          if grep -a -q '^version https://git-lfs.github.com/spec/v1' lib/linux_x64/tbb/lib/libtbbmalloc.so; then
+            echo "TBB host dependency remained an LFS pointer after pull" >&2
+            exit 1
+          fi
+
       - name: Fetch pinned Blender startup file from the canonical LFS server
         env:
           STARTUP_BLEND_SHA256: 1335899143c7e77bcb0f6e3680fd99078c0af481a1238e4ed7d4eb1ddd7dd353
