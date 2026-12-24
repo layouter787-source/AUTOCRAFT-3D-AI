@@ -676,7 +676,9 @@ enum GHOST_TTrackpadEventSubTypes {
   GHOST_kTrackpadEventRotate,
   GHOST_kTrackpadEventSwipe, /* Reserved, not used for now */
   GHOST_kTrackpadEventMagnify,
-  GHOST_kTrackpadEventSmartMagnify
+  GHOST_kTrackpadEventSmartMagnify,
+  /* Touch-only three-finger pan gesture. */
+  GHOST_kTrackpadEventPan
 };
 
 struct GHOST_TEventTrackpadData {
