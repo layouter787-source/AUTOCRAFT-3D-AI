@@ -56,3 +56,16 @@ The proposal is still marked Draft/WIP and is not merged upstream. Its two nativ
 The candidate build is tracked by `.github/workflows/blender-android-arm64.yml`; the source import is tracked by `.github/workflows/apply-native-ghost.yml`.
 
 Reference: Blender PR [#166113 — WIP: Android ghost native](https://projects.blender.org/blender/blender/pulls/166113).
+
+## Android build pipeline findings (2026-12-24)
+
+The prototype verification on this branch passes both C++ host tests and an ARM64 NativeActivity prototype APK build. This artifact is still the independent prototype and does not link Blender's engine.
+
+The Blender ARM64 build has progressed through source checkout, Android dependency submodules, the pinned `startup.blend` asset and NDK installation. Two host-side blockers have been found and addressed in the workflow:
+
+- Blender's cross-compilation helper tools require GCC 14 on the Linux host. The workflow installs GCC 14 and invokes the release target explicitly, keeping the Android target compiler under the pinned NDK toolchain.
+- The Linux host dependency submodule's `libtbbmalloc.so` was still an LFS pointer. The workflow now materializes the host dependency LFS objects and verifies that `libtbbmalloc.so` is an x86-64 ELF before compiling host tools.
+
+The current ARM64 candidate build is tracked by workflow run [51616024274](https://github.com/layouter787-source/AUTOCRAFT-3D-AI/actions/runs/51616024274). The independent baseline build is run [51616016078](https://github.com/layouter787-source/AUTOCRAFT-3D-AI/actions/runs/51616016078).
+
+**Promotion gate remains unchanged:** an APK must contain the actual ARM64 `libblender.so`, launch successfully, and open/save a genuine `.blend` fixture before it can be called a Blender-powered AUTOCRAFT build. Device testing remains a separate required gate.
