@@ -6199,6 +6199,12 @@ void wm_event_add_ghostevent(wmWindowManager *wm,
         case GHOST_kTrackpadEventRotate:
           event.type = MOUSEROTATE;
           break;
+        case GHOST_kTrackpadEventPan:
+          /* Android three-finger drag is mapped to the Shift-trackpad pan binding
+           * used by Blender's default 3D View keymap. */
+          event.type = MOUSEPAN;
+          event.modifier |= KM_SHIFT;
+          break;
         case GHOST_kTrackpadEventScroll:
         default:
           event.type = MOUSEPAN;
