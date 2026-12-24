@@ -81,3 +81,10 @@ The native Android input path now separates 2-finger navigation from 3-finger pa
 - Two-finger tap: undo; three-finger tap: redo; four-finger tap: toggle the current area full-screen.
 
 The three-finger pan subtype is emitted only by the Android GHOST backend. It is routed to the existing `MOUSEPAN` event with a synthetic Shift modifier for that event only; it does not alter the physical keyboard modifier state or desktop navigation behavior. Gesture mapping must still be verified on an actual Android touchscreen after a successful APK build.
+## Android target dependency LFS finding (2026-12-24)
+
+The ARM64 compile advanced beyond host-tool generation and failed when the linker reached `lib/android_arm64/zstd/lib/libzstd.a`. That file was a Git LFS pointer rather than an archive (`ld.lld: unknown directive: version`). This is a target dependency checkout problem, distinct from the already-fixed Linux host TBB pointer.
+
+The Android build workflow now explicitly runs LFS pull/checkout inside the `lib/android_arm64` submodule, verifies the Zstandard file begins with the ar archive magic, and checks every LFS-tracked target dependency for leftover pointer text before starting the Android compile.
+
+Latest candidate workflow after this correction: [51617974954](https://github.com/layouter787-source/AUTOCRAFT-3D-AI/actions/runs/51617974954). The earlier run [51616024274](https://github.com/layouter787-source/AUTOCRAFT-3D-AI/actions/runs/51616024274) failed at the Zstandard pointer and did not produce an APK.
