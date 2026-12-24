@@ -20,14 +20,14 @@
         android:pathData="M18,34.5 L54,55 L90,34.5 M54,55 L54,94" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M54,8 A5,5 0,1 0,54.01 8 Z" />
+        android:pathData="M54,10.5 a3.5,3.5 0,1 0,0 7 a3.5,3.5 0,1 0,0 -7 Z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M96,32 A5,5 0,1 0,96.01 32 Z" />
+        android:pathData="M90,31 a3.5,3.5 0,1 0,0 7 a3.5,3.5 0,1 0,0 -7 Z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M12,32 A5,5 0,1 0,12.01 32 Z" />
+        android:pathData="M18,31 a3.5,3.5 0,1 0,0 7 a3.5,3.5 0,1 0,0 -7 Z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M54,100 A5,5 0,1 0,54.01 100 Z" />
+        android:pathData="M54,90.5 a3.5,3.5 0,1 0,0 7 a3.5,3.5 0,1 0,0 -7 Z" />
 </vector>
