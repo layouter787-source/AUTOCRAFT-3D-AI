@@ -88,3 +88,6 @@ The ARM64 compile advanced beyond host-tool generation and failed when the linke
 The Android build workflow now explicitly runs LFS pull/checkout inside the `lib/android_arm64` submodule, verifies the Zstandard file begins with the ar archive magic, and checks every LFS-tracked target dependency for leftover pointer text before starting the Android compile.
 
 Latest candidate workflow after this correction: [51617974954](https://github.com/layouter787-source/AUTOCRAFT-3D-AI/actions/runs/51617974954). The earlier run [51616024274](https://github.com/layouter787-source/AUTOCRAFT-3D-AI/actions/runs/51616024274) failed at the Zstandard pointer and did not produce an APK.
+## Android launcher security
+
+The exported `GameActivity` launcher no longer accepts arbitrary command-line arguments from external apps. The previous debug-oriented `args` intent extra could have allowed another app to request scripting options such as `--python-expr`. That input path has been removed; Android `ACTION_VIEW` document opening for `.blend` files remains available. Developer diagnostics should be supplied only by an explicitly controlled debug build, not by an exported production intent.
