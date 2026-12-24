@@ -1,0 +1,36 @@
+name: Android touch-navigation wiring checks
+
+on:
+  push:
+    branches:
+      - integration/android-blender-native-ghost
+    paths:
+      - 'intern/ghost/GHOST_Types.hh'
+      - 'intern/ghost/intern/GHOST_InputAndroid.cc'
+      - 'source/blender/windowmanager/intern/wm_event_system.cc'
+      - 'scripts/presets/keyconfig/keymap_data/blender_default.py'
+      - 'tools/android/verify_touch_mapping.py'
+      - '.github/workflows/android-touch-mapping.yml'
+  pull_request:
+    branches:
+      - integration/android-blender-native-ghost
+    paths:
+      - 'intern/ghost/GHOST_Types.hh'
+      - 'intern/ghost/intern/GHOST_InputAndroid.cc'
+      - 'source/blender/windowmanager/intern/wm_event_system.cc'
+      - 'scripts/presets/keyconfig/keymap_data/blender_default.py'
+      - 'tools/android/verify_touch_mapping.py'
+      - '.github/workflows/android-touch-mapping.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify Android gesture event wiring
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check touch-to-View3D event mapping
+        run: python3 tools/android/verify_touch_mapping.py
