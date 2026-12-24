@@ -399,7 +399,13 @@ class Grid : Overlay {
 
     /* This suffices for most cases, and in others we fade to hide it. */
     /* TODO (not_mark): make this view-dependent in orthographic to have full coverage */
-    grid_ubo_.num_lines = rv3d->is_persp ? 151u : 301u;
+    /* Extend the visible world-space footprint of the grid without changing scene units,
+     * camera clipping, or the camera-relative grid origin. The larger perspective radius
+     * makes the floor plane read as a deeper 3D workspace; orthographic views get a
+     * moderate increase while keeping the line count reasonable on mobile GPUs. */
+    constexpr uint perspective_grid_lines = 301u;
+    constexpr uint orthographic_grid_lines = 401u;
+    grid_ubo_.num_lines = rv3d->is_persp ? perspective_grid_lines : orthographic_grid_lines;
     num_iters_ = rv3d->is_persp ? OVERLAY_GRID_ITER_LEN : 1u;
 
     return true;
