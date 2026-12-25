@@ -688,6 +688,8 @@ struct GHOST_InstanceVK {
       feature_struct_ptr.push_back(&dynamic_rendering_unused_attachments);
     }
 
+#ifdef VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME
+    /* Optional extension: older Android NDK Vulkan headers may not define it. */
     VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR dynamic_rendering_local_read = {};
     dynamic_rendering_local_read.sType =
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR;
@@ -695,6 +697,7 @@ struct GHOST_InstanceVK {
     if (device.extensions.is_enabled(VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME)) {
       feature_struct_ptr.push_back(&dynamic_rendering_local_read);
     }
+#endif
 
     /* VK_EXT_robustness2 */
     VkPhysicalDeviceRobustness2FeaturesEXT robustness_2_features = {
@@ -755,7 +758,7 @@ struct GHOST_InstanceVK {
     }
 
     /* VK_EXT_line_rasterization */
-    VkPhysicalDeviceLineRasterizationFeaturesKHR line_rasterization_features = {};
+    VkPhysicalDeviceLineRasterizationFeaturesEXT line_rasterization_features = {};
     line_rasterization_features.sType =
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_LINE_RASTERIZATION_FEATURES_EXT;
     line_rasterization_features.bresenhamLines = VK_TRUE;
@@ -2062,7 +2065,9 @@ GHOST_TSuccess GHOST_ContextVK::initializeDrawingContext()
     required_device_extensions.append(VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME);
     required_device_extensions.append(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
     required_device_extensions.append(VK_KHR_SEPARATE_DEPTH_STENCIL_LAYOUTS_EXTENSION_NAME);
+#ifdef VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME
     optional_device_extensions.append(VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME);
+#endif
     optional_device_extensions.append(VK_EXT_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_EXTENSION_NAME);
     optional_device_extensions.append(VK_EXT_SHADER_STENCIL_EXPORT_EXTENSION_NAME);
     optional_device_extensions.append(VK_EXT_SHADER_VIEWPORT_INDEX_LAYER_EXTENSION_NAME);
