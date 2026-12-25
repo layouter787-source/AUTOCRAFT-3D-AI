@@ -1,4 +1,5 @@
 name: Blender Android ARM64 engine and APK build
+# Android ARM64 validation trigger: include the latest native Vulkan compatibility fix.
 # Re-trigger after native GHOST candidate source import
 
 on:
