@@ -12,6 +12,11 @@
 #include "vk_state_manager.hh"
 #include "vk_texture.hh"
 
+/* Older Android Vulkan headers may not define the optional local-read layout. */
+#ifndef VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR
+#  define VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR VK_IMAGE_LAYOUT_GENERAL
+#endif
+
 namespace blender::gpu {
 
 /**
