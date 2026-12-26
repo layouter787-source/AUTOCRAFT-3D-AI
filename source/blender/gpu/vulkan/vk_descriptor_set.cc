@@ -19,6 +19,11 @@
 
 #include "CLG_log.h"
 
+/* Older Android Vulkan headers may not define the optional local-read layout. */
+#ifndef VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR
+#  define VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR VK_IMAGE_LAYOUT_GENERAL
+#endif
+
 namespace blender::gpu {
 
 static CLG_LogRef LOG = {"gpu.vulkan"};
